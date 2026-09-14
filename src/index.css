@@ -179,8 +179,21 @@ body {
     top: 0;
     width: 100% !important;
     margin: 0 !important;
-    padding: 16px !important;
+    padding: 20px !important;
     background: white !important;
     color: black !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  #printable-bill.thermal-print-mode {
+    max-width: 80mm !important;
+    width: 80mm !important;
+    padding: 8px !important;
+    margin: 0 auto !important;
+    font-size: 11px !important;
+  }
+  #printable-bill table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }
