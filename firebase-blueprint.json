@@ -1,0 +1,83 @@
+{
+  "entities": {
+    "user": {
+      "title": "User",
+      "description": "User profile in Freshvegekart",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 150 },
+        "username": { "type": "string", "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 150 },
+        "role": { "type": "string", "enum": ["admin", "staff", "user"] },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "phone": { "type": "string", "maxLength": 30 },
+        "hotelName": { "type": "string", "maxLength": 150 },
+        "address": { "type": "string", "maxLength": 300 },
+        "groupId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "name", "role", "status"]
+    },
+    "order": {
+      "title": "Order",
+      "description": "Customer vegetable order",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 150 },
+        "items": { "type": "array" },
+        "totalAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "completed", "cancelled"] },
+        "paymentStatus": { "type": "string", "enum": ["unpaid", "paid"] },
+        "date": { "type": "string", "maxLength": 30 },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "userId", "userName", "items", "totalAmount", "status", "date"]
+    },
+    "group": {
+      "title": "UserGroup",
+      "description": "Pricing group for customer tiers",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 100 },
+        "customPrices": { "type": "object" }
+      },
+      "required": ["id", "name"]
+    },
+    "product": {
+      "title": "Product",
+      "description": "Vegetable or fruit item with live rate",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "object" },
+        "category": { "type": "string", "enum": ["vegetables", "englishVegetables", "fruits"] },
+        "price": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 30 },
+        "emoji": { "type": "string", "maxLength": 20 }
+      },
+      "required": ["id", "category", "price", "unit"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/user" },
+      "description": "User profiles and access roles"
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/order" },
+      "description": "Customer vegetable purchase orders"
+    },
+    "/groups/{groupId}": {
+      "schema": { "$ref": "#/entities/group" },
+      "description": "User price tiers"
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/product" },
+      "description": "Item rates and inventory"
+    }
+  }
+}

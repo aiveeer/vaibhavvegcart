@@ -1,0 +1,6 @@
+{
+  "name": "Freshvegekart",
+  "description": "Fresh vegetable ordering and inventory management platform with Firebase Authentication and Firestore database.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

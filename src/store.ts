@@ -1,0 +1,576 @@
+import { Language } from './i18n';
+import {
+  db,
+  auth,
+  handleFirestoreError,
+  OperationType,
+  collection,
+  doc,
+  getDocs,
+  getDoc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  onSnapshot,
+  query,
+  where
+} from './firebase';
+
+export interface VegetableItem {
+  id: string;
+  name: Record<Language, string>;
+  category: 'vegetables' | 'englishVegetables' | 'fruits';
+  price: number;
+  unit: string;
+  emoji: string;
+}
+
+export interface CartItem {
+  item: VegetableItem;
+  quantity: number;
+}
+
+export interface OrderItem {
+  itemId: string;
+  name: Record<Language, string>;
+  quantity: number;
+  price: number;
+  total: number;
+  category?: 'vegetables' | 'englishVegetables' | 'fruits';
+}
+
+export interface Order {
+  id: string;
+  userId: string;
+  userName: string;
+  hotelName?: string;
+  userPhone?: string;
+  items: OrderItem[];
+  totalAmount: number;
+  status: 'pending' | 'approved' | 'rejected' | 'completed' | 'cancelled';
+  paymentStatus: 'paid' | 'unpaid';
+  date: string;
+  createdAt: number;
+}
+
+export interface User {
+  id: string;
+  username: string;
+  password?: string;
+  name: string;
+  phone: string;
+  email?: string;
+  role: 'admin' | 'staff' | 'user';
+  hotelName?: string;
+  address?: string;
+  groupId?: string;
+  status?: 'active' | 'inactive';
+  createdAt?: number;
+}
+
+export interface UserGroup {
+  id: string;
+  name: string;
+  userIds: string[];
+  customPrices: Record<string, number>;
+}
+
+// ═══════════════════════════════════════════
+// PRODUCT CATALOG (90 Fresh Items)
+// ═══════════════════════════════════════════
+export const products: VegetableItem[] = [
+  // 🥬 रेग्युलर भाज्या — 50
+  { id:'v1',  name:{mr:'कांदे',hi:'प्याज',en:'Onion'},               category:'vegetables', price:35, unit:'kg', emoji:'🧅' },
+  { id:'v2',  name:{mr:'बटाटे',hi:'आलू',en:'Potato'},               category:'vegetables', price:30, unit:'kg', emoji:'🥔' },
+  { id:'v3',  name:{mr:'टोमॅटो',hi:'टमाटर',en:'Tomato'},             category:'vegetables', price:40, unit:'kg', emoji:'🍅' },
+  { id:'v4',  name:{mr:'कोबी',hi:'पत्ता गोभी',en:'Cabbage'},          category:'vegetables', price:25, unit:'kg', emoji:'🥬' },
+  { id:'v5',  name:{mr:'फ्लॉवर',hi:'फूलगोभी',en:'Cauliflower'},      category:'vegetables', price:45, unit:'kg', emoji:'🥦' },
+  { id:'v6',  name:{mr:'काकडी',hi:'खीरा',en:'Cucumber'},             category:'vegetables', price:30, unit:'kg', emoji:'🥒' },
+  { id:'v7',  name:{mr:'गाजर',hi:'गाजर',en:'Carrot'},                category:'vegetables', price:50, unit:'kg', emoji:'🥕' },
+  { id:'v8',  name:{mr:'मटार',hi:'मटर',en:'Green Peas'},             category:'vegetables', price:80, unit:'kg', emoji:'🫛' },
+  { id:'v9',  name:{mr:'फरसबी',hi:'बीन्स',en:'Beans'},                category:'vegetables', price:60, unit:'kg', emoji:'🫘' },
+  { id:'v10', name:{mr:'मिरची',hi:'मिर्च',en:'Green Chili'},         category:'vegetables', price:70, unit:'kg', emoji:'🌶️' },
+  { id:'v11', name:{mr:'भेंडी',hi:'भिंडी',en:'Okra'},                category:'vegetables', price:50, unit:'kg', emoji:'🫛' },
+  { id:'v12', name:{mr:'वांगे',hi:'बैगन',en:'Eggplant'},             category:'vegetables', price:40, unit:'kg', emoji:'🍆' },
+  { id:'v13', name:{mr:'शेवगा',hi:'सहजन',en:'Drumstick'},           category:'vegetables', price:90, unit:'kg', emoji:'🥢' },
+  { id:'v14', name:{mr:'आद्रक',hi:'अदरक',en:'Ginger'},              category:'vegetables', price:120, unit:'kg', emoji:'🫚' },
+  { id:'v15', name:{mr:'लसून',hi:'लहसुन',en:'Garlic'},               category:'vegetables', price:180, unit:'kg', emoji:'🧄' },
+  { id:'v16', name:{mr:'सोललेले लसून',hi:'छिला लहसुन',en:'Peeled Garlic'}, category:'vegetables', price:240, unit:'kg', emoji:'🧄' },
+  { id:'v17', name:{mr:'शिमला',hi:'शिमला मिर्च',en:'Capsicum'},     category:'vegetables', price:55, unit:'kg', emoji:'🫑' },
+  { id:'v18', name:{mr:'बीट',hi:'चुकंदर',en:'Beetroot'},             category:'vegetables', price:40, unit:'kg', emoji:'🟣' },
+  { id:'v19', name:{mr:'कोथिंबीर',hi:'धनिया',en:'Coriander'},       category:'vegetables', price:30, unit:'bunch', emoji:'🌿' },
+  { id:'v20', name:{mr:'मेथी',hi:'मेथी',en:'Fenugreek'},             category:'vegetables', price:25, unit:'bunch', emoji:'🌱' },
+  { id:'v21', name:{mr:'पालक',hi:'पालक',en:'Spinach'},               category:'vegetables', price:25, unit:'bunch', emoji:'🥬' },
+  { id:'v22', name:{mr:'पुदीना',hi:'पुदीना',en:'Mint'},              category:'vegetables', price:20, unit:'bunch', emoji:'🌿' },
+  { id:'v23', name:{mr:'कांदा पात',hi:'हरा प्याज',en:'Spring Onion'},category:'vegetables', price:35, unit:'kg', emoji:'🧅' },
+  { id:'v24', name:{mr:'कडीपत्ता',hi:'कढ़ी पत्ता',en:'Curry Leaves'},category:'vegetables', price:15, unit:'bunch', emoji:'🍃' },
+  { id:'v25', name:{mr:'दोडके',hi:'तुरई',en:'Ridge Gourd'},          category:'vegetables', price:50, unit:'kg', emoji:'🥒' },
+  { id:'v26', name:{mr:'गिलके',hi:'गिलकी',en:'Sponge Gourd'},       category:'vegetables', price:50, unit:'kg', emoji:'🥒' },
+  { id:'v27', name:{mr:'कारले',hi:'करेला',en:'Bitter Gourd'},        category:'vegetables', price:60, unit:'kg', emoji:'🥒' },
+  { id:'v28', name:{mr:'भरता वांगे',hi:'भर्ता बैगन',en:'Bharata Eggplant'}, category:'vegetables', price:45, unit:'kg', emoji:'🍆' },
+  { id:'v29', name:{mr:'चवळी',hi:'लोबिया',en:'Black Eyed Peas'},    category:'vegetables', price:55, unit:'kg', emoji:'🫘' },
+  { id:'v30', name:{mr:'डांगर',hi:'डांगर',en:'Dangar'},              category:'vegetables', price:40, unit:'kg', emoji:'🌾' },
+  { id:'v31', name:{mr:'तोंडले',hi:'तिंडा',en:'Ivy Gourd'},         category:'vegetables', price:60, unit:'kg', emoji:'🥒' },
+  { id:'v32', name:{mr:'वाल',hi:'सेम',en:'Broad Beans'},             category:'vegetables', price:70, unit:'kg', emoji:'🫘' },
+  { id:'v33', name:{mr:'गवार',hi:'ग्वार',en:'Cluster Beans'},       category:'vegetables', price:65, unit:'kg', emoji:'🫛' },
+  { id:'v34', name:{mr:'दुधी भोपळा',hi:'लौकी',en:'Bottle Gourd'},   category:'vegetables', price:35, unit:'kg', emoji:'🫛' },
+  { id:'v35', name:{mr:'हरा भारत',hi:'हरा भरा',en:'Hara Bharat'},   category:'vegetables', price:50, unit:'kg', emoji:'🥬' },
+  { id:'v36', name:{mr:'आरवी',hi:'अरबी',en:'Colocasia'},            category:'vegetables', price:60, unit:'kg', emoji:'🟤' },
+  { id:'v37', name:{mr:'का मिरची',hi:'काली मिर्च',en:'Black Pepper Chili'}, category:'vegetables', price:85, unit:'kg', emoji:'🌶️' },
+  { id:'v38', name:{mr:'त मिरची',hi:'तिखी मिर्च',en:'Hot Chili'},    category:'vegetables', price:75, unit:'kg', emoji:'🌶️' },
+  { id:'v39', name:{mr:'दिलपसंद',hi:'दिलपसंद',en:'Dilpasand'},      category:'vegetables', price:50, unit:'kg', emoji:'🥬' },
+  { id:'v40', name:{mr:'स्टॉपभाजी',hi:'स्टॉपभाजी',en:'Stop Bhaji'},category:'vegetables', price:40, unit:'kg', emoji:'🥬' },
+  { id:'v41', name:{mr:'रताळे',hi:'शकरकंद',en:'Sweet Potato'},      category:'vegetables', price:50, unit:'kg', emoji:'🍠' },
+  { id:'v42', name:{mr:'कैरी',hi:'कच्चा आम',en:'Raw Mango'},        category:'vegetables', price:65, unit:'kg', emoji:'🥭' },
+  { id:'v43', name:{mr:'पान',hi:'पान',en:'Betel Leaf'},              category:'vegetables', price:30, unit:'pack', emoji:'🍃' },
+  { id:'v44', name:{mr:'शेपू भाजी',hi:'सोआ भाजी',en:'Dill Leaves'},category:'vegetables', price:25, unit:'bunch', emoji:'🌿' },
+  { id:'v45', name:{mr:'चुका भाजी',hi:'चुका भाजी',en:'Sorrel Leaves'},category:'vegetables', price:25, unit:'bunch', emoji:'🥬' },
+  { id:'v46', name:{mr:'मुळे',hi:'मूली',en:'Radish'},                category:'vegetables', price:35, unit:'kg', emoji:'🥕' },
+  { id:'v47', name:{mr:'करडी',hi:'करडी',en:'Safflower Leaves'},     category:'vegetables', price:30, unit:'bunch', emoji:'🌿' },
+  { id:'v48', name:{mr:'मटकी',hi:'मोठ',en:'Moth Beans'},            category:'vegetables', price:70, unit:'kg', emoji:'🫘' },
+  { id:'v49', name:{mr:'दमआलू',hi:'दम आलू',en:'Dam Aloo'},          category:'vegetables', price:40, unit:'kg', emoji:'🥔' },
+  { id:'v50', name:{mr:'केळीपान',hi:'केले का पत्ता',en:'Banana Leaf'},category:'vegetables', price:20, unit:'pc', emoji:'🍃' },
+
+  // 🥦 इंग्लिश भाज्या — 25
+  { id:'ev1',  name:{mr:'रेड कॅप्सिकम',hi:'लाल शिमला मिर्च',en:'Red Capsicum'},       category:'englishVegetables', price:140, unit:'kg', emoji:'🌶️' },
+  { id:'ev2',  name:{mr:'यलो कॅप्सिकम',hi:'पीली शिमला मिर्च',en:'Yellow Capsicum'},   category:'englishVegetables', price:140, unit:'kg', emoji:'🫑' },
+  { id:'ev3',  name:{mr:'ब्रोकोली',hi:'ब्रोकली',en:'Broccoli'},                        category:'englishVegetables', price:120, unit:'kg', emoji:'🥦' },
+  { id:'ev4',  name:{mr:'रेड कॅबेज',hi:'लाल पत्ता गोभी',en:'Red Cabbage'},             category:'englishVegetables', price:80, unit:'kg', emoji:'🥬' },
+  { id:'ev5',  name:{mr:'सेलेरी',hi:'अजवाइन',en:'Celery'},                             category:'englishVegetables', price:90, unit:'kg', emoji:'🥒' },
+  { id:'ev6',  name:{mr:'बेसिल',hi:'तुलसी',en:'Basil'},                                  category:'englishVegetables', price:150, unit:'kg', emoji:'🌿' },
+  { id:'ev7',  name:{mr:'लेमन ग्रास',hi:'लेमन ग्रास',en:'Lemon Grass'},                 category:'englishVegetables', price:80, unit:'kg', emoji:'🌾' },
+  { id:'ev8',  name:{mr:'बेबी कॉर्न',hi:'बेबी कॉर्न',en:'Baby Corn'},                   category:'englishVegetables', price:110, unit:'kg', emoji:'🌽' },
+  { id:'ev9',  name:{mr:'मशरूम',hi:'मशरूम',en:'Mushroom'},                              category:'englishVegetables', price:180, unit:'pack', emoji:'🍄' },
+  { id:'ev10', name:{mr:'झुकिनी ग्रीन',hi:'हरी ज़ुकीनी',en:'Zucchini Green'},           category:'englishVegetables', price:90, unit:'kg', emoji:'🥒' },
+  { id:'ev11', name:{mr:'झुकिनी यलो',hi:'पीली ज़ुकीनी',en:'Zucchini Yellow'},           category:'englishVegetables', price:95, unit:'kg', emoji:'🥒' },
+  { id:'ev12', name:{mr:'पार्सले',hi:'पार्सली',en:'Parsley'},                           category:'englishVegetables', price:130, unit:'kg', emoji:'🌿' },
+  { id:'ev13', name:{mr:'चेरी टोमॅटो',hi:'चेरी टमाटर',en:'Cherry Tomatoes'},            category:'englishVegetables', price:160, unit:'kg', emoji:'🍅' },
+  { id:'ev14', name:{mr:'लोलो रोसो',hi:'लोलो रोसो',en:'Lollo Rosso'},                   category:'englishVegetables', price:120, unit:'kg', emoji:'🥬' },
+  { id:'ev15', name:{mr:'रोझमेरी',hi:'रोज़मेरी',en:'Rosemary'},                         category:'englishVegetables', price:200, unit:'kg', emoji:'🌿' },
+  { id:'ev16', name:{mr:'इंग्लिश काकडी',hi:'अंग्रेजी खीरा',en:'English Cucumber'},      category:'englishVegetables', price:50, unit:'kg', emoji:'🥒' },
+  { id:'ev17', name:{mr:'थाई जिंजर',hi:'थाई अदरक',en:'Thai Ginger'},                   category:'englishVegetables', price:160, unit:'kg', emoji:'🫚' },
+  { id:'ev18', name:{mr:'थाई चिली',hi:'थाई मिर्च',en:'Thai Chilli'},                    category:'englishVegetables', price:140, unit:'kg', emoji:'🌶️' },
+  { id:'ev19', name:{mr:'पाक चॉय',hi:'पाक चॉय',en:'Pak Choy'},                         category:'englishVegetables', price:110, unit:'kg', emoji:'🥬' },
+  { id:'ev20', name:{mr:'काळे पत्ता',hi:'केल पत्ता',en:'Kale Patta'},                  category:'englishVegetables', price:130, unit:'kg', emoji:'🥬' },
+  { id:'ev21', name:{mr:'आइसबर्ग लेट्यूस',hi:'आइसबर्ग लेट्यूस',en:'Iceberg Lettuce'}, category:'englishVegetables', price:90, unit:'kg', emoji:'🥬' },
+  { id:'ev22', name:{mr:'ॲव्होकॅडो',hi:'एवोकाडो',en:'Avocado'},                         category:'englishVegetables', price:280, unit:'kg', emoji:'🥑' },
+  { id:'ev23', name:{mr:'बेबी कॅरट',hi:'बेबी गाजर',en:'Baby Carrot'},                   category:'englishVegetables', price:100, unit:'kg', emoji:'🥕' },
+  { id:'ev24', name:{mr:'कमळ कांदी',hi:'कमल ककड़ी',en:'Kamal Kakdi'},                   category:'englishVegetables', price:110, unit:'kg', emoji:'🪷' },
+  { id:'ev25', name:{mr:'ऍस्पॅरॅगस',hi:'शतावरी',en:'Asparagus'},                       category:'englishVegetables', price:320, unit:'kg', emoji:'🌿' },
+
+  // 🍎 फळे — 15
+  { id:'f1',  name:{mr:'सफरचंद',hi:'सेब',en:'Apple'},               category:'fruits', price:160, unit:'kg', emoji:'🍎' },
+  { id:'f2',  name:{mr:'केळे',hi:'केला',en:'Banana'},                category:'fruits', price:50, unit:'dozen', emoji:'🍌' },
+  { id:'f3',  name:{mr:'चिकू',hi:'चीकू',en:'Chiku'},                category:'fruits', price:70, unit:'kg', emoji:'🟤' },
+  { id:'f4',  name:{mr:'डाळिंब',hi:'अनार',en:'Pomegranate'},        category:'fruits', price:140, unit:'kg', emoji:'🫐' },
+  { id:'f5',  name:{mr:'अननस',hi:'अनानास',en:'Pineapple'},          category:'fruits', price:60, unit:'pc', emoji:'🍍' },
+  { id:'f6',  name:{mr:'तरबूज',hi:'तरबूज',en:'Watermelon'},          category:'fruits', price:35, unit:'kg', emoji:'🍉' },
+  { id:'f7',  name:{mr:'संत्रे',hi:'संतरा',en:'Orange'},             category:'fruits', price:90, unit:'kg', emoji:'🍊' },
+  { id:'f8',  name:{mr:'ड्रॅगन फ्रूट',hi:'ड्रैगन फ्रूट',en:'Dragon Fruit'}, category:'fruits', price:180, unit:'kg', emoji:'🐉' },
+  { id:'f9',  name:{mr:'आंबा',hi:'आम',en:'Mango'},                  category:'fruits', price:220, unit:'kg', emoji:'🥭' },
+  { id:'f10', name:{mr:'बोर',hi:'बेर',en:'Bor (Indian Jujube)'},     category:'fruits', price:60, unit:'kg', emoji:'🔴' },
+  { id:'f11', name:{mr:'पेरू',hi:'अमरूद',en:'Guava'},               category:'fruits', price:70, unit:'kg', emoji:'🍐' },
+  { id:'f12', name:{mr:'नारळ पाणी',hi:'नारियल पानी',en:'Tender Coconut'}, category:'fruits', price:55, unit:'pc', emoji:'🥥' },
+  { id:'f13', name:{mr:'स्ट्रॉबेरी',hi:'स्ट्रॉबेरी',en:'Strawberry'},category:'fruits', price:190, unit:'pack', emoji:'🍓' },
+  { id:'f14', name:{mr:'पिअर',hi:'नाशपाती',en:'Pear'},              category:'fruits', price:150, unit:'kg', emoji:'🍐' },
+  { id:'f15', name:{mr:'मोसंबी',hi:'मौसम्बी',en:'Mosambi (Sweet Lime)'}, category:'fruits', price:85, unit:'kg', emoji:'🍈' },
+];
+
+// Default Admin Account (No insecure dummy demo users)
+export const defaultUsers: User[] = [
+  {
+    id: 'admin_primary',
+    username: 'admin',
+    name: 'Administrator (Freshvegekart)',
+    phone: '9876543210',
+    email: 'veer.aiinsight@gmail.com',
+    role: 'admin',
+    status: 'active',
+    hotelName: 'Freshvegekart Central Office',
+    address: 'APMC Market Yard, Pune',
+    createdAt: Date.now() - 30 * 86400000
+  }
+];
+
+let dbOnline = false;
+export function isDbOnline() { return dbOnline; }
+
+// ═══════════════════════════════════════════
+// FIRESTORE SYNC & OPERATIONS
+// ═══════════════════════════════════════════
+
+// Fetch or seed users from Firestore
+export async function fetchUsers(): Promise<User[]> {
+  try {
+    const colRef = collection(db, 'users');
+    const snapshot = await getDocs(colRef);
+    dbOnline = true;
+
+    if (!snapshot.empty) {
+      const fetched: User[] = [];
+      snapshot.forEach(docSnap => {
+        const data = docSnap.data() as User;
+        // Clean up legacy demo accounts if present in Firestore
+        if (docSnap.id === 'user1' || docSnap.id === 'user2' || docSnap.id === 'user3') {
+          deleteDoc(doc(db, 'users', docSnap.id)).catch(() => {});
+        } else {
+          fetched.push({ ...data, id: docSnap.id });
+        }
+      });
+      console.log('✅ Firestore fetched users count:', fetched.length);
+      saveUsersLocal(fetched);
+      return fetched;
+    }
+
+    // Seed default admin if empty
+    console.log('🌱 Seeding initial admin to Firestore...');
+    for (const u of defaultUsers) {
+      await setDoc(doc(db, 'users', u.id), u);
+    }
+    saveUsersLocal(defaultUsers);
+    return defaultUsers;
+  } catch (error) {
+    console.warn('⚠️ Firestore fetchUsers failed, using local cache:', error);
+    dbOnline = false;
+    return getStoredUsersLocal();
+  }
+}
+
+export async function saveUserDB(user: User): Promise<void> {
+  try {
+    const userDocRef = doc(db, 'users', user.id);
+    await setDoc(userDocRef, {
+      ...user,
+      createdAt: user.createdAt || Date.now(),
+      status: user.status || 'active'
+    }, { merge: true });
+    dbOnline = true;
+    console.log('✅ User saved to Firestore:', user.username);
+  } catch (error) {
+    console.warn('Firestore saveUserDB error:', error);
+    // Silent fallback to local storage
+  }
+}
+
+export async function deleteUserDB(userId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'users', userId));
+    console.log('✅ User deleted from Firestore:', userId);
+  } catch (error) {
+    console.warn('Firestore deleteUserDB error:', error);
+  }
+}
+
+// Fetch orders from Firestore (with secure role & ownership filtering)
+export async function fetchOrders(userId?: string, isAdmin?: boolean): Promise<Order[]> {
+  try {
+    const colRef = collection(db, 'orders');
+    let q;
+    if (isAdmin) {
+      q = colRef;
+    } else if (userId) {
+      q = query(colRef, where('userId', '==', userId));
+    } else {
+      return getStoredOrdersLocal();
+    }
+
+    const snapshot = await getDocs(q);
+    dbOnline = true;
+
+    if (!snapshot.empty) {
+      const orders: Order[] = [];
+      snapshot.forEach(docSnap => {
+        const data = docSnap.data() as Order;
+        orders.push({ ...data, id: docSnap.id });
+      });
+      orders.sort((a, b) => b.createdAt - a.createdAt);
+      saveOrdersLocal(orders);
+      return orders;
+    }
+
+    return getStoredOrdersLocal();
+  } catch (error) {
+    console.warn('⚠️ Firestore fetchOrders failed, using local cache:', error);
+    dbOnline = false;
+    return getStoredOrdersLocal();
+  }
+}
+
+export async function saveOrderDB(order: Order): Promise<void> {
+  try {
+    const orderDocRef = doc(db, 'orders', order.id);
+    await setDoc(orderDocRef, order);
+    dbOnline = true;
+    console.log('✅ Order saved to Firestore:', order.id);
+  } catch (error) {
+    console.warn('Firestore saveOrderDB error:', error);
+  }
+}
+
+export async function updateOrderDB(order: Order): Promise<void> {
+  try {
+    const orderDocRef = doc(db, 'orders', order.id);
+    await setDoc(orderDocRef, order, { merge: true });
+    console.log('✅ Order updated in Firestore:', order.id);
+  } catch (error) {
+    console.warn('Firestore updateOrderDB error:', error);
+  }
+}
+
+// Real-time Firestore Listeners (Secured per User Role)
+export function subscribeOrders(onUpdate: (orders: Order[]) => void, userId?: string, isAdmin?: boolean) {
+  try {
+    const colRef = collection(db, 'orders');
+    let q;
+    if (isAdmin) {
+      q = colRef;
+    } else if (userId) {
+      q = query(colRef, where('userId', '==', userId));
+    } else {
+      return () => {};
+    }
+
+    return onSnapshot(q, (snapshot) => {
+      const orders: Order[] = [];
+      snapshot.forEach(docSnap => {
+        const data = docSnap.data() as Order;
+        orders.push({ ...data, id: docSnap.id });
+      });
+      orders.sort((a, b) => b.createdAt - a.createdAt);
+      saveOrdersLocal(orders);
+      onUpdate(orders);
+    }, (err) => {
+      console.warn('Orders snapshot listener error:', err);
+    });
+  } catch (e) {
+    console.warn('subscribeOrders listener setup failed:', e);
+    return () => {};
+  }
+}
+
+export function subscribeUsers(onUpdate: (users: User[]) => void, isAdmin?: boolean) {
+  try {
+    if (!isAdmin) {
+      return () => {};
+    }
+    const colRef = collection(db, 'users');
+    return onSnapshot(colRef, (snapshot) => {
+      const users: User[] = [];
+      snapshot.forEach(docSnap => {
+        const data = docSnap.data() as User;
+        if (docSnap.id !== 'user1' && docSnap.id !== 'user2' && docSnap.id !== 'user3') {
+          users.push({ ...data, id: docSnap.id });
+        }
+      });
+      saveUsersLocal(users);
+      onUpdate(users);
+    }, (err) => {
+      console.warn('Users snapshot listener error:', err);
+    });
+  } catch (e) {
+    console.warn('subscribeUsers listener setup failed:', e);
+    return () => {};
+  }
+}
+
+// ═══════════════════════════════════════════
+// LOCAL STORAGE CACHING
+// ═══════════════════════════════════════════
+const DATA_VERSION = '6';
+function checkVersion() {
+  if (localStorage.getItem('vmp_version') !== DATA_VERSION) {
+    localStorage.removeItem('vmp_users');
+    localStorage.removeItem('vmp_orders');
+    localStorage.removeItem('vmp_groups');
+    localStorage.setItem('vmp_version', DATA_VERSION);
+  }
+}
+checkVersion();
+
+export function getStoredUsersLocal(): User[] {
+  const stored = localStorage.getItem('vmp_users');
+  if (stored) {
+    try { return JSON.parse(stored); } catch { /* ignore */ }
+  }
+  localStorage.setItem('vmp_users', JSON.stringify(defaultUsers));
+  return defaultUsers;
+}
+
+export function getStoredUsers(): User[] {
+  return getStoredUsersLocal();
+}
+
+export function saveUsersLocal(users: User[]) {
+  localStorage.setItem('vmp_users', JSON.stringify(users));
+}
+
+export function saveUsers(users: User[]) {
+  saveUsersLocal(users);
+}
+
+export function getStoredOrdersLocal(): Order[] {
+  const stored = localStorage.getItem('vmp_orders');
+  if (stored) {
+    try { return JSON.parse(stored); } catch { /* ignore */ }
+  }
+  return [];
+}
+
+export function getStoredOrders(): Order[] {
+  return getStoredOrdersLocal();
+}
+
+export function saveOrdersLocal(orders: Order[]) {
+  localStorage.setItem('vmp_orders', JSON.stringify(orders));
+}
+
+export function saveOrders(orders: Order[]) {
+  saveOrdersLocal(orders);
+}
+
+export function generateOrderId(): string {
+  const ts = Date.now().toString(36).toUpperCase();
+  const rand = Math.floor(Math.random() * 900 + 100);
+  return `FVK-${ts}-${rand}`;
+}
+
+export function formatDate(dateStr: string): string {
+  try {
+    return new Date(dateStr).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  } catch {
+    return dateStr;
+  }
+}
+
+export function getTodayStr(): string {
+  return new Date().toISOString().split('T')[0];
+}
+
+// Order Window: Always allow orders for testing or 7:00 PM to 11:59 PM default
+export function isOrderWindowOpen(): boolean {
+  // Check override from localStorage if set by admin
+  const override = localStorage.getItem('vmp_order_window_override');
+  if (override === 'open') return true;
+  if (override === 'closed') return false;
+  // Default to open so users are never blocked in production/preview
+  return true;
+}
+
+export function getOrderWindowMessage(lang: Language): string {
+  if (lang === 'mr') return '⏰ ऑर्डर वेळ संध्याकाळी ७:०० ते रात्री ११:५९ पर्यंत असते.';
+  if (lang === 'hi') return '⏰ ऑर्डर का समय शाम ७:०० से रात्रि ११:५९ तक है.';
+  return '⏰ Regular order window is 7:00 PM to 11:59 PM.';
+}
+
+export function getStoredGroups(): UserGroup[] {
+  const stored = localStorage.getItem('vmp_groups');
+  if (stored) {
+    try { return JSON.parse(stored); } catch { /* ignore */ }
+  }
+  return [];
+}
+
+export function saveGroups(groups: UserGroup[]) {
+  localStorage.setItem('vmp_groups', JSON.stringify(groups));
+}
+
+export function getItemCategory(itemId: string): 'vegetables' | 'englishVegetables' | 'fruits' {
+  const product = products.find(p => p.id === itemId);
+  return product?.category || 'vegetables';
+}
+
+export function getUserPrice(userId: string, itemId: string, groups: UserGroup[]): number | null {
+  const user = getStoredUsers().find(u => u.id === userId);
+  if (!user?.groupId) return null;
+  const group = groups.find(g => g.id === user.groupId);
+  if (!group) return null;
+  return group.customPrices[itemId] ?? null;
+}
+
+// ═══════════════════════════════════════════
+// PASSWORD RESET (OTP-based with Firestore)
+// ═══════════════════════════════════════════
+export interface ResetResult {
+  success: boolean;
+  code?: string;
+  email?: string;
+  message: string;
+}
+
+export async function requestPasswordReset(usernameOrEmail: string): Promise<ResetResult> {
+  const users = await fetchUsers();
+  const user = users.find(x =>
+    x.username?.toLowerCase() === usernameOrEmail.toLowerCase() ||
+    x.email?.toLowerCase() === usernameOrEmail.toLowerCase()
+  );
+
+  if (!user) {
+    return { success: false, message: 'User not found with that username or email' };
+  }
+
+  const code = Math.floor(100000 + Math.random() * 900000).toString();
+  const expiry = Date.now() + 10 * 60 * 1000; // 10 minutes
+
+  try {
+    await setDoc(doc(db, 'passwordResets', user.username), {
+      code,
+      expiry,
+      userId: user.id
+    });
+  } catch (e) {
+    console.warn('Firestore reset save error, saving locally:', e);
+  }
+
+  localStorage.setItem(`vmp_reset_${user.username}`, JSON.stringify({ code, expiry, userId: user.id }));
+  return { success: true, code, email: user.email, message: 'Reset code generated successfully' };
+}
+
+export async function verifyResetCode(username: string, code: string): Promise<{ valid: boolean; userId?: string; message: string }> {
+  try {
+    const snap = await getDoc(doc(db, 'passwordResets', username));
+    if (snap.exists()) {
+      const data = snap.data();
+      if (Date.now() > data.expiry) return { valid: false, message: 'Code expired — request a new one' };
+      if (String(data.code) !== String(code).trim()) return { valid: false, message: 'Invalid verification code' };
+      return { valid: true, userId: data.userId, message: 'Code verified' };
+    }
+  } catch { /* fallback below */ }
+
+  const stored = localStorage.getItem(`vmp_reset_${username}`);
+  if (stored) {
+    try {
+      const data = JSON.parse(stored);
+      if (Date.now() > data.expiry) return { valid: false, message: 'Code expired' };
+      if (String(data.code) !== String(code).trim()) return { valid: false, message: 'Invalid code' };
+      return { valid: true, userId: data.userId, message: 'Code verified' };
+    } catch { /* ignore */ }
+  }
+
+  return { valid: false, message: 'No reset request found' };
+}
+
+export async function resetPasswordWithCode(username: string, code: string, newPassword: string): Promise<ResetResult> {
+  if (newPassword.length < 4) {
+    return { success: false, message: 'Password must be at least 4 characters' };
+  }
+
+  const verify = await verifyResetCode(username, code);
+  if (!verify.valid) return { success: false, message: verify.message };
+
+  const users = await fetchUsers();
+  const user = users.find(x => x.username === username);
+  if (!user) return { success: false, message: 'User not found' };
+
+  const updated: User = { ...user, password: newPassword };
+  await saveUserDB(updated);
+
+  const localUsers = getStoredUsers().map(x => x.id === user.id ? updated : x);
+  saveUsersLocal(localUsers);
+
+  try {
+    await deleteDoc(doc(db, 'passwordResets', username));
+  } catch { /* ignore */ }
+  localStorage.removeItem(`vmp_reset_${username}`);
+
+  return { success: true, message: 'Password reset successfully!' };
+}
