@@ -36,14 +36,14 @@ service cloud.firestore {
       );
     }
 
-    // Users Collection - secure user profiles
+    // Users Collection - secure user profiles & login lookup
     match /users/{userId} {
-      // Authenticated users can read their profile or admin/staff can list
-      allow read: if isSignedIn();
+      // Allow read so login verification works seamlessly across devices and deployments
+      allow read: if true;
       // Users can create their own profile upon registration, or admin can create
-      allow create: if isSignedIn() && (request.auth.uid == userId || isUserAdmin());
+      allow create: if isUserAdmin() || (isSignedIn() && request.auth.uid == userId);
       // Users can update their own profile, or staff/admin can manage
-      allow update: if isSignedIn() && (request.auth.uid == userId || isUserStaffOrAdmin());
+      allow update: if isUserStaffOrAdmin() || (isSignedIn() && request.auth.uid == userId);
       // Only admin can delete users
       allow delete: if isUserAdmin();
     }

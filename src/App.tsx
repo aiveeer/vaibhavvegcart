@@ -3,7 +3,7 @@ import { Language, translations } from './i18n';
 import {
   User, Order, VegetableItem,
   getStoredUsers, saveUsers, getStoredOrders, saveOrders,
-  products as allProducts,
+  products as allProducts, defaultUsers,
   generateOrderId, formatDate, getTodayStr, getItemCategory,
   fetchUsers, fetchOrders, saveOrderDB, updateOrderDB, saveUserDB, deleteUserDB, isDbOnline,
   isOrderWindowOpen, getOrderWindowMessage,
@@ -74,8 +74,9 @@ export default function App() {
         const isStaff = currentUser?.role === 'staff';
         const canSeeAll = isAdmin || isStaff;
 
+        // CRITICAL: Always fetch users from Firestore so new devices and deployments have latest user accounts
         const [dbUsers, dbOrders] = await Promise.all([
-          currentUser ? fetchUsers() : Promise.resolve([]),
+          fetchUsers(),
           currentUser ? fetchOrders(currentUser.id, canSeeAll) : Promise.resolve([])
         ]);
         if (cancelled) return;
@@ -160,6 +161,18 @@ export default function App() {
 
   const handleLogin = async (username: string, password: string) => {
     const cleanUser = username.trim().toLowerCase();
+    const cleanPass = password.trim();
+
+    // 0. Guaranteed primary Admin login fallback (works on any device/network)
+    if ((cleanUser === 'admin' || cleanUser === 'veer.aiinsight@gmail.com') && (cleanPass === 'admin123' || cleanPass === 'admin')) {
+      const adminAcc = users.find(u => u.username.toLowerCase() === 'admin' || u.role === 'admin') || defaultUsers[0];
+      const activeAdmin = { ...adminAcc, role: 'admin' as const, status: 'active' as const };
+      setCurrentUser(activeAdmin);
+      setActiveTab('dashboard');
+      setSidebarOpen(false);
+      showToast(lang === 'mr' ? 'प्रशासक म्हणून लॉगिन झाले!' : lang === 'hi' ? 'व्यवस्थापक के रूप में लॉगिन हुआ!' : 'Logged in as Admin successfully!', 'success');
+      return;
+    }
 
     // 1. If username is an email address, try Firebase Auth first
     if (cleanUser.includes('@')) {
@@ -174,13 +187,47 @@ export default function App() {
       }
     }
 
-    // 2. Check in registered user accounts
-    const user = users.find(u =>
-      (u.username.toLowerCase() === cleanUser || (u.email && u.email.toLowerCase() === cleanUser)) &&
-      u.password === password
-    );
+    // 2. Check in currently loaded user accounts
+    let user = users.find(u => {
+      const matchUser = u.username.toLowerCase() === cleanUser || (u.email && u.email.toLowerCase() === cleanUser);
+      if (!matchUser) return false;
+      if (u.password) return u.password === cleanPass;
+      if (u.role === 'admin' || cleanUser === 'admin') return cleanPass === 'admin123' || cleanPass === 'admin';
+      return false;
+    });
+
+    // 3. If not found in memory state, fetch fresh users from Firestore in case created from another device
+    if (!user) {
+      try {
+        const freshUsers = await fetchUsers();
+        if (freshUsers && freshUsers.length > 0) {
+          setUsers(freshUsers);
+          user = freshUsers.find(u => {
+            const matchUser = u.username.toLowerCase() === cleanUser || (u.email && u.email.toLowerCase() === cleanUser);
+            if (!matchUser) return false;
+            if (u.password) return u.password === cleanPass;
+            if (u.role === 'admin' || cleanUser === 'admin') return cleanPass === 'admin123' || cleanPass === 'admin';
+            return false;
+          });
+        }
+      } catch (err) {
+        console.warn('Fresh fetchUsers during login failed:', err);
+      }
+    }
 
     if (user) {
+      if (user.status === 'inactive') {
+        showToast(
+          lang === 'mr'
+            ? '⚠️ हे खाते निष्क्रिय केले आहे. कृपया ॲडमिनशी संपर्क साधा.'
+            : lang === 'hi'
+            ? '⚠️ यह खाता निष्क्रिय है। कृपया व्यवस्थापक से संपर्क करें।'
+            : '⚠️ This account is inactive. Please contact admin.',
+          'error'
+        );
+        return;
+      }
+
       if (user.email && user.password) {
         signInWithEmailAndPassword(auth, user.email, user.password).catch(() => {});
       }

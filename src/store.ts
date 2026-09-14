@@ -181,6 +181,7 @@ export const defaultUsers: User[] = [
   {
     id: 'admin_primary',
     username: 'admin',
+    password: 'admin123',
     name: 'Administrator (Freshvegekart)',
     phone: '9876543210',
     email: 'veer.aiinsight@gmail.com',
@@ -376,7 +377,7 @@ export function subscribeUsers(onUpdate: (users: User[]) => void, isAdmin?: bool
 // ═══════════════════════════════════════════
 // LOCAL STORAGE CACHING
 // ═══════════════════════════════════════════
-const DATA_VERSION = '6';
+const DATA_VERSION = '7';
 function checkVersion() {
   if (localStorage.getItem('vmp_version') !== DATA_VERSION) {
     localStorage.removeItem('vmp_users');
@@ -390,7 +391,17 @@ checkVersion();
 export function getStoredUsersLocal(): User[] {
   const stored = localStorage.getItem('vmp_users');
   if (stored) {
-    try { return JSON.parse(stored); } catch { /* ignore */ }
+    try {
+      const parsed = JSON.parse(stored) as User[];
+      // Ensure admin has password set
+      const withAdmin = parsed.map(u => {
+        if (u.role === 'admin' && !u.password) {
+          return { ...u, password: 'admin123' };
+        }
+        return u;
+      });
+      return withAdmin;
+    } catch { /* ignore */ }
   }
   localStorage.setItem('vmp_users', JSON.stringify(defaultUsers));
   return defaultUsers;
