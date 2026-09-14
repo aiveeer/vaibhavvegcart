@@ -76,7 +76,7 @@ export const translations: Record<Language, Record<string, string>> = {
     cancel: 'रद्द करा',
     save: 'जतन करा',
     delete: 'हटवा',
-    edit: 'संपादित करा',
+    edit: 'बदल करा',
     close: 'बंद करा',
     menu: 'मेन्यू',
     home: 'मुख्यपृष्ठ',

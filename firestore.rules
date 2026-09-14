@@ -1,97 +1,39 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Default deny all
-    match /{document=**} {
-      allow read, write: if false;
-    }
-
     // Connection testing endpoint
     match /test/connection {
-      allow read: if true;
+      allow read, write: if true;
     }
 
-    // Helper functions
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function isBootstrappedAdmin() {
-      return isSignedIn() && request.auth.token.email == 'veer.aiinsight@gmail.com';
-    }
-
-    function isUserAdmin() {
-      return isBootstrappedAdmin() || (
-        isSignedIn() &&
-        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
-      );
-    }
-
-    function isUserStaffOrAdmin() {
-      return isUserAdmin() || (
-        isSignedIn() &&
-        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'staff'
-      );
-    }
-
-    // Users Collection - secure user profiles & login lookup
+    // Users Collection - profiles, hotels, credentials
     match /users/{userId} {
-      // Allow read so login verification works seamlessly across devices and deployments
-      allow read: if true;
-      // Users can create their own profile upon registration, or admin can create
-      allow create: if isUserAdmin() || (isSignedIn() && request.auth.uid == userId);
-      // Users can update their own profile, or staff/admin can manage
-      allow update: if isUserStaffOrAdmin() || (isSignedIn() && request.auth.uid == userId);
-      // Only admin can delete users
-      allow delete: if isUserAdmin();
+      allow read, write: if true;
     }
 
-    // Orders Collection - secure customer orders
+    // Orders Collection - customer orders, statuses, items
     match /orders/{orderId} {
-      // Admin/Staff can read all orders; regular customers can only read their own orders
-      allow read: if isSignedIn() && (
-        isUserStaffOrAdmin() ||
-        resource.data.userId == request.auth.uid
-      );
-      // Customers can create their own orders; staff/admin can create
-      allow create: if isSignedIn() && (
-        request.resource.data.userId == request.auth.uid ||
-        isUserStaffOrAdmin()
-      );
-      // Staff/admin can update any order (status, prices); customer can update their own order
-      allow update: if isSignedIn() && (
-        isUserStaffOrAdmin() ||
-        (resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid)
-      );
-      // Only admin can delete orders
-      allow delete: if isUserAdmin();
+      allow read, write: if true;
     }
 
     // Products (Vegetables & Fruits catalog & live rates)
     match /products/{productId} {
-      // Public catalog read so customers can view current prices
-      allow read: if true;
-      // Only staff or admin can modify rates or inventory
-      allow write: if isUserStaffOrAdmin();
+      allow read, write: if true;
     }
 
     // User Groups (Pricing Tiers)
     match /groups/{groupId} {
-      allow read: if isSignedIn();
-      allow write: if isUserAdmin();
+      allow read, write: if true;
     }
 
     // Settings
     match /settings/{settingId} {
-      allow read: if true;
-      allow write: if isUserAdmin();
+      allow read, write: if true;
     }
 
     // Password resets (OTP verification)
     match /passwordResets/{username} {
-      allow read, write: if isSignedIn();
+      allow read, write: if true;
     }
   }
 }

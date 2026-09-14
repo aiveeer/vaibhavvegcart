@@ -26,11 +26,12 @@ import {
   Globe, ShoppingBag, Search, Download,
   FileText, ChevronDown, ArrowRight, Sparkles, BarChart3,
   Filter, CircleDollarSign, BadgeCheck, Phone, UserCog, KeyRound, Eye, EyeOff,
-  ClipboardList, ShieldCheck, Mail, Lock, UserPlus,
-  Building2, MessageCircle, Share2,
+  ClipboardList, ShieldCheck, Mail, Lock, UserPlus, Edit3,
+  Building2, MessageCircle, Share2, Smartphone,
 } from 'lucide-react';
 import { generatePdfReport, generateExcelReport, type ExportColumn, type ExportRow } from './export-utils';
 import MarathiInvoiceModal, { getWhatsAppBillText } from './components/MarathiInvoiceModal';
+import { useAndroidInstall, AndroidShortcutModal, AndroidShortcutBanner } from './components/AndroidShortcutModal';
 
 type CartRow = { item: VegetableItem; quantity: number };
 
@@ -51,6 +52,8 @@ export default function App() {
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' | 'info' } | null>(null);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [activeInvoiceOrder, setActiveInvoiceOrder] = useState<Order | null>(null);
+  const { isInstallable, isInstalled, isAndroid, triggerInstall } = useAndroidInstall();
+  const [showShortcutModal, setShowShortcutModal] = useState(false);
 
   const t = useCallback((key: string) => translations[lang][key] || key, [lang]);
 
@@ -166,7 +169,7 @@ export default function App() {
     // 0. Guaranteed primary Admin login fallback (works on any device/network)
     if ((cleanUser === 'admin' || cleanUser === 'veer.aiinsight@gmail.com') && (cleanPass === 'admin123' || cleanPass === 'admin')) {
       const adminAcc = users.find(u => u.username.toLowerCase() === 'admin' || u.role === 'admin') || defaultUsers[0];
-      const activeAdmin = { ...adminAcc, role: 'admin' as const, status: 'active' as const };
+      const activeAdmin = { ...adminAcc, role: 'admin' as const, status: 'active' as const, email: '' };
       setCurrentUser(activeAdmin);
       setActiveTab('dashboard');
       setSidebarOpen(false);
@@ -336,7 +339,7 @@ export default function App() {
     setOrders(upd); saveOrders(upd);
     const updated = upd.find(o => o.id === id); if (updated) updateOrderDB(updated);
   };
-  const createNewUser = (data: {
+  const createNewUser = async (data: {
     username: string;
     password: string;
     name: string;
@@ -345,19 +348,50 @@ export default function App() {
     hotelName?: string;
     address?: string;
   }) => {
+    const cleanUsername = data.username.trim().toLowerCase();
+    if (!cleanUsername) {
+      showToast('कृपया युजरनेम प्रविष्ट करा', 'error');
+      return false;
+    }
+    if (users.some(u => u.username.toLowerCase() === cleanUsername)) {
+      showToast('⚠️ हा युजरनेम आधीच वापरला आहे! कृपया वेगळा युजरनेम निवडा.', 'error');
+      return false;
+    }
+    if (data.password.trim().length < 3) {
+      showToast('⚠️ पासवर्ड किमान ३ अक्षरांचा असावा', 'error');
+      return false;
+    }
+    const cleanPhone = (data.phone || '').replace(/\D/g, '').slice(0, 10);
+    if (cleanPhone && cleanPhone.length !== 10) {
+      showToast('⚠️ मोबाईल नंबर बरोबर १० अंकी असावा (उदा. 9876543210)', 'error');
+      return false;
+    }
     const nu: User = {
-      id: `user${Date.now()}`,
+      id: `user_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       ...data,
+      username: cleanUsername,
+      phone: cleanPhone,
       role: 'user',
       status: 'active',
       createdAt: Date.now(),
     };
-    const upd = [...users, nu]; setUsers(upd); saveUsers(upd); showToast(t('userCreated'), 'success');
-    saveUserDB(nu);
+    const upd = [...users, nu];
+    setUsers(upd);
+    saveUsers(upd);
+    showToast(`✅ "${nu.hotelName || nu.name}" साठी खाते तयार झाले! (ID: ${nu.username})`, 'success');
+    await saveUserDB(nu);
+    return true;
   };
-  const deleteUser = (uid: string) => {
-    const upd = users.filter(u => u.id !== uid); setUsers(upd); saveUsers(upd);
-    deleteUserDB(uid);
+  const deleteUser = async (uid: string) => {
+    if (uid === 'admin_primary' || uid === 'admin') {
+      showToast('⚠️ मुख्य ॲडमिन खाते हटवता येत नाही!', 'error');
+      return;
+    }
+    const upd = users.filter(u => u.id !== uid);
+    setUsers(upd);
+    saveUsers(upd);
+    showToast('वापरकर्ता हटवला!', 'info');
+    await deleteUserDB(uid);
   };
   const changePassword = (userId: string, oldPw: string, newPw: string): boolean => {
     const user = users.find(u => u.id === userId);
@@ -387,11 +421,79 @@ export default function App() {
   }) => {
     const user = users.find(u => u.id === userId);
     if (!user) return;
-    const updated = { ...user, ...data };
+
+    let cleanPhone = user.phone;
+    if (data.phone !== undefined) {
+      cleanPhone = data.phone.replace(/\D/g, '').slice(0, 10);
+      if (cleanPhone && cleanPhone.length !== 10) {
+        showToast('⚠️ मोबाईल नंबर बरोबर १० अंकी असावा (उदा. 9876543210)', 'error');
+        return;
+      }
+    }
+
+    const updated = {
+      ...user,
+      ...data,
+      ...(data.phone !== undefined ? { phone: cleanPhone } : {}),
+    };
     const upd = users.map(u => u.id === userId ? updated : u);
     setUsers(upd); saveUsers(upd); saveUserDB(updated);
     if (currentUser?.id === userId) setCurrentUser(updated);
     showToast('✅ प्रोफाइल अपडेट झाली!', 'success');
+  };
+
+  const adminUpdateUser = async (userId: string, data: {
+    name: string;
+    username: string;
+    phone?: string;
+    email?: string;
+    hotelName?: string;
+    address?: string;
+    password?: string;
+  }): Promise<boolean> => {
+    const user = users.find(u => u.id === userId);
+    if (!user) return false;
+
+    const cleanUName = data.username.trim().toLowerCase().replace(/\s+/g, '_');
+    if (!cleanUName) {
+      showToast('⚠️ कृपया वैध युजरनेम टाका', 'error');
+      return false;
+    }
+
+    if (users.some(u => u.id !== userId && u.username.toLowerCase() === cleanUName)) {
+      showToast('⚠️ हा युजरनेम आधीच दुसऱ्या युजरने वापरला आहे!', 'error');
+      return false;
+    }
+
+    if (data.password !== undefined && data.password.trim().length > 0 && data.password.trim().length < 3) {
+      showToast('⚠️ पासवर्ड किमान ३ अक्षरांचा असावा', 'error');
+      return false;
+    }
+
+    const cleanPhone = (data.phone || '').replace(/\D/g, '').slice(0, 10);
+    if (cleanPhone && cleanPhone.length !== 10) {
+      showToast('⚠️ मोबाईल नंबर बरोबर १० अंकी असावा (उदा. 9876543210)', 'error');
+      return false;
+    }
+
+    const updated: User = {
+      ...user,
+      name: data.name.trim(),
+      username: cleanUName,
+      hotelName: data.hotelName?.trim() || data.name.trim(),
+      phone: cleanPhone,
+      email: data.email?.trim() || '',
+      address: data.address?.trim() || '',
+      password: (data.password && data.password.trim().length >= 3) ? data.password.trim() : user.password,
+    };
+
+    const upd = users.map(u => u.id === userId ? updated : u);
+    setUsers(upd);
+    saveUsers(upd);
+    showToast(`✅ "${updated.hotelName || updated.name}" ची माहिती यशस्वीरीत्या बदलली!`, 'success');
+    await saveUserDB(updated);
+    if (currentUser?.id === userId) setCurrentUser(updated);
+    return true;
   };
 
   // ── LOGIN SCREEN ──
@@ -409,6 +511,17 @@ export default function App() {
           onLoginSuccess={(u) => { setCurrentUser(u); setActiveTab('dashboard'); }}
           users={users}
           showToast={showToast}
+          isInstallable={isInstallable}
+          isInstalled={isInstalled}
+          onOpenShortcutModal={() => setShowShortcutModal(true)}
+          onTriggerInstall={triggerInstall}
+        />
+        <AndroidShortcutModal
+          isOpen={showShortcutModal}
+          onClose={() => setShowShortcutModal(false)}
+          lang={lang}
+          onInstallDirectly={triggerInstall}
+          isInstallable={isInstallable}
         />
       </div>
     );
@@ -445,6 +558,17 @@ export default function App() {
               <button onClick={() => { setActiveTab('newOrder'); setSidebarOpen(false); }} className="relative flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 transition-all active:scale-95 text-xs font-bold">
                 <ShoppingCart size={16} />
                 <span className="min-w-5 h-5 px-1 bg-gradient-to-br from-rose-500 to-pink-600 text-[10px] font-black rounded-full flex items-center justify-center">{cart.length}</span>
+              </button>
+            )}
+            {!isInstalled && (
+              <button
+                type="button"
+                onClick={() => isInstallable ? triggerInstall() : setShowShortcutModal(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 hover:text-white border border-emerald-400/30 text-xs font-bold transition-all active:scale-95 shadow-sm"
+                title="Android मोबाईलवर शॉर्टकट बनवा"
+              >
+                <Smartphone size={14} className="text-emerald-300" />
+                <span className="hidden sm:inline">ॲप शॉर्टकट</span>
               </button>
             )}
             <LangSelector lang={lang} setLang={setLang} />
@@ -489,7 +613,21 @@ export default function App() {
               </>)}
             </nav>
 
-            <div className="pt-3 mt-3 border-t border-slate-200/60">
+            <div className="pt-3 mt-3 border-t border-slate-200/60 space-y-1">
+              {!isInstalled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSidebarOpen(false);
+                    if (isInstallable) triggerInstall();
+                    else setShowShortcutModal(true);
+                  }}
+                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-emerald-700 bg-emerald-50/90 hover:bg-emerald-100 border border-emerald-200 font-bold transition-all active:scale-95"
+                >
+                  <Smartphone size={18} className="text-emerald-600 flex-shrink-0" />
+                  <span className="text-xs">{lang === 'mr' ? 'मोबाईलवर शॉर्टकट जोडा' : 'Add Mobile Shortcut'}</span>
+                </button>
+              )}
               <button onClick={() => setShowLogoutConfirm(true)} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-red-500 hover:bg-red-50 transition-all duration-200 group">
                 <LogOut size={18} className="group-hover:rotate-[-12deg] transition-transform" />
                 <span className="text-sm font-semibold">{t('logout')}</span>
@@ -503,16 +641,16 @@ export default function App() {
             {isAdmin ? (<>
               {activeTab === 'dashboard'     && <AdminDash orders={orders} users={users} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} />}
               {activeTab === 'approveOrders' && <ApproveOrders orders={orders} users={users} onApprove={approveOrder} onTogglePayment={togglePayment} onUpdatePrice={updateOrderItemPrice} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} />}
-              {activeTab === 'manageUsers'   && <ManageUsers users={users} onCreate={createNewUser} onDelete={deleteUser} onChangePassword={adminChangeUserPassword} t={t} navigate={navigate} showToast={showToast} />}
+              {activeTab === 'manageUsers'   && <ManageUsers users={users} onCreate={createNewUser} onUpdate={adminUpdateUser} onDelete={deleteUser} onChangePassword={adminChangeUserPassword} t={t} navigate={navigate} showToast={showToast} />}
               {activeTab === 'reports'        && <AdminReports orders={orders} users={users} t={t} lang={lang} onTogglePayment={togglePayment} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} />}
-              {activeTab === 'profile'       && <ProfilePage user={currentUser} t={t} navigate={navigate} onChangePassword={changePassword} onUpdateProfile={updateProfile} showToast={showToast} />}
+              {activeTab === 'profile'       && <ProfilePage user={currentUser} t={t} lang={lang} navigate={navigate} onChangePassword={changePassword} onUpdateProfile={updateProfile} showToast={showToast} onOpenShortcutModal={() => setShowShortcutModal(true)} isInstallable={isInstallable} isInstalled={isInstalled} onTriggerInstall={triggerInstall} />}
             </>) : (<>
-              {activeTab === 'dashboard'  && <UserDash orders={orders} currentUser={currentUser} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} />}
+              {activeTab === 'dashboard'  && <UserDash orders={orders} currentUser={currentUser} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} isInstallable={isInstallable} isInstalled={isInstalled} onOpenShortcutModal={() => setShowShortcutModal(true)} onTriggerInstall={triggerInstall} />}
               {activeTab === 'newOrder'   && <NewOrder lang={lang} t={t} onAddToCart={addToCart} cart={cart} navigate={navigate} onUpdateQty={updateCartQty} onSetQty={setCartQty} onRemove={removeFromCart} onPlaceOrder={placeOrder} />}
               {activeTab === 'myOrders'   && <MyOrders orders={orders} currentUser={currentUser} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} />}
               {activeTab === 'myPayments' && <MyPayments orders={orders} currentUser={currentUser} t={t} lang={lang} navigate={navigate} />}
               {activeTab === 'reports'     && <UserReports orders={orders} currentUser={currentUser} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} />}
-              {activeTab === 'profile'    && <ProfilePage user={currentUser} t={t} navigate={navigate} onChangePassword={changePassword} onUpdateProfile={updateProfile} showToast={showToast} />}
+              {activeTab === 'profile'    && <ProfilePage user={currentUser} t={t} lang={lang} navigate={navigate} onChangePassword={changePassword} onUpdateProfile={updateProfile} showToast={showToast} onOpenShortcutModal={() => setShowShortcutModal(true)} isInstallable={isInstallable} isInstalled={isInstalled} onTriggerInstall={triggerInstall} />}
             </>)}
           </div>
         </main>
@@ -526,6 +664,14 @@ export default function App() {
           showToast={showToast}
         />
       )}
+
+      <AndroidShortcutModal
+        isOpen={showShortcutModal}
+        onClose={() => setShowShortcutModal(false)}
+        lang={lang}
+        onInstallDirectly={triggerInstall}
+        isInstallable={isInstallable}
+      />
     </div>
   );
 }
@@ -740,6 +886,10 @@ function LoginScreen({
   onLoginSuccess,
   users,
   showToast,
+  isInstallable,
+  isInstalled,
+  onOpenShortcutModal,
+  onTriggerInstall,
 }: {
   t: (k: string) => string;
   lang: Language;
@@ -748,6 +898,10 @@ function LoginScreen({
   onLoginSuccess: (u: User) => void;
   users: User[];
   showToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+  isInstallable?: boolean;
+  isInstalled?: boolean;
+  onOpenShortcutModal?: () => void;
+  onTriggerInstall?: () => Promise<boolean>;
 }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -880,31 +1034,16 @@ function LoginScreen({
         <p className="text-slate-500 text-xs md:text-sm">{t('loginSubtitle')}</p>
       </div>
 
+      {!isInstalled && onOpenShortcutModal && (
+        <AndroidShortcutBanner
+          lang={lang}
+          onOpenGuide={onOpenShortcutModal}
+          onInstall={onTriggerInstall}
+          isInstallable={isInstallable}
+        />
+      )}
+
       <div className="glass rounded-3xl shadow-2xl shadow-black/8 p-6 md:p-8 border border-white/50">
-        {/* Google Sign In Button */}
-        <button
-          type="button"
-          disabled={loading}
-          onClick={handleGoogleSignIn}
-          className="w-full flex items-center justify-center gap-3 py-3.5 px-4 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 active:scale-[0.98] transition-all duration-200 text-slate-700 font-bold text-sm shadow-sm mb-4"
-        >
-          <svg className="w-5 h-5" viewBox="0 0 24 24">
-            <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-            <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-            <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-            <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-          </svg>
-          <span>{L('नोंदणीकृत गुगल खात्याने लॉगिन करा', 'पंजीकृत गूगल खाते से लॉगिन करें', 'Sign In with Registered Google Account')}</span>
-        </button>
-
-        <div className="flex items-center gap-3 my-4">
-          <div className="h-px flex-1 bg-slate-200" />
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            {L('किंवा आयडी-पासवर्डने', 'या आईडी-पासवर्ड से', 'or with ID & Password')}
-          </span>
-          <div className="h-px flex-1 bg-slate-200" />
-        </div>
-
         {/* LOGIN FORM */}
         <form onSubmit={submitLogin} className="space-y-3.5">
           <div>
@@ -943,6 +1082,30 @@ function LoginScreen({
             {lang === 'mr' ? '🔑 पासवर्ड विसरलात?' : lang === 'hi' ? '🔑 पासवर्ड भूल गए?' : '🔑 Forgot Password?'}
           </button>
         </form>
+
+        <div className="flex items-center gap-3 my-4">
+          <div className="h-px flex-1 bg-slate-200" />
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            {L('किंवा', 'या', 'or')}
+          </span>
+          <div className="h-px flex-1 bg-slate-200" />
+        </div>
+
+        {/* Google Sign In Button — Below Forgot Password */}
+        <button
+          type="button"
+          disabled={loading}
+          onClick={handleGoogleSignIn}
+          className="w-full flex items-center justify-center gap-3 py-3.5 px-4 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 active:scale-[0.98] transition-all duration-200 text-slate-700 font-bold text-sm shadow-sm"
+        >
+          <svg className="w-5 h-5" viewBox="0 0 24 24">
+            <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+            <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+            <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+            <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+          </svg>
+          <span>{L('नोंदणीकृत गुगल खात्याने लॉगिन करा', 'पंजीकृत गूगल खाते से लॉगिन करें', 'Sign In with Registered Google Account')}</span>
+        </button>
 
         {showForgot && <ForgotPasswordDialog lang={lang} onClose={() => setShowForgot(false)} />}
 
@@ -1669,9 +1832,10 @@ function ApproveOrders({ orders, users, onApprove, onTogglePayment, onUpdatePric
 /* ================================================================
    MANAGE USERS
    ================================================================ */
-function ManageUsers({ users, onCreate, onDelete, onChangePassword, t, navigate, showToast }: {
+function ManageUsers({ users, onCreate, onUpdate, onDelete, onChangePassword, t, navigate, showToast }: {
   users: User[];
   onCreate: (d: { username: string; password: string; name: string; phone: string; email?: string; hotelName?: string; address?: string }) => void;
+  onUpdate: (userId: string, data: { name: string; username: string; phone?: string; email?: string; hotelName?: string; address?: string; password?: string }) => Promise<boolean>;
   onDelete: (id: string) => void;
   onChangePassword: (userId: string, newPw: string) => boolean;
   t: (k: string) => string;
@@ -1679,23 +1843,89 @@ function ManageUsers({ users, onCreate, onDelete, onChangePassword, t, navigate,
   showToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }) {
   const [show, setShow] = useState(false);
+  const [search, setSearch] = useState('');
   const [form, setForm] = useState({ username: '', password: '', name: '', phone: '', email: '', hotelName: '', address: '' });
   const [passwordUserId, setPasswordUserId] = useState<string | null>(null);
   const [newUserPassword, setNewUserPassword] = useState('');
 
-  const submit = (e: React.FormEvent) => {
+  // Edit / Modify user state
+  const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [editForm, setEditForm] = useState({ name: '', username: '', hotelName: '', phone: '', email: '', address: '', password: '' });
+  const [editLoading, setEditLoading] = useState(false);
+
+  const startEdit = (user: User) => {
+    setEditingUser(user);
+    setEditForm({
+      name: user.name || '',
+      username: user.username || '',
+      hotelName: user.hotelName || '',
+      phone: user.phone || '',
+      email: user.email || '',
+      address: user.address || '',
+      password: '',
+    });
+  };
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.username.trim() || !form.password.trim() || !form.name.trim()) {
-      showToast('कृपया सर्व आवश्यक माहिती भरा', 'error');
+    if (!editingUser) return;
+    if (!editForm.name.trim() || !editForm.username.trim()) {
+      showToast('कृपया नाव आणि युजरनेम भरा', 'error');
       return;
     }
+    const cleanPhone = editForm.phone.replace(/\D/g, '').slice(0, 10);
+    if (cleanPhone && cleanPhone.length !== 10) {
+      showToast('⚠️ मोबाईल नंबर बरोबर १० अंकी असावा (उदा. 9876543210)', 'error');
+      return;
+    }
+    setEditLoading(true);
+    const ok = await onUpdate(editingUser.id, {
+      name: editForm.name.trim(),
+      username: editForm.username.trim().toLowerCase().replace(/\s+/g, '_'),
+      hotelName: editForm.hotelName.trim() || editForm.name.trim(),
+      phone: cleanPhone,
+      email: editForm.email.trim(),
+      address: editForm.address.trim(),
+      password: editForm.password.trim(),
+    });
+    setEditLoading(false);
+    if (ok) {
+      setEditingUser(null);
+    }
+  };
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanUName = form.username.trim().toLowerCase().replace(/\s+/g, '_');
+    const cleanName = form.name.trim();
+    const cleanHotel = form.hotelName.trim() || cleanName;
+    const cleanPass = form.password.trim();
+    const cleanPhone = form.phone.replace(/\D/g, '').slice(0, 10);
+
+    if (!cleanName || !cleanUName || !cleanPass) {
+      showToast('कृपया सर्व आवश्यक (*) माहिती भरा', 'error');
+      return;
+    }
+    if (cleanPass.length < 3) {
+      showToast('⚠️ पासवर्ड किमान ३ अक्षरांचा असावा', 'error');
+      return;
+    }
+    if (cleanPhone && cleanPhone.length !== 10) {
+      showToast('⚠️ मोबाईल नंबर बरोबर १० अंकी असावा (उदा. 9876543210)', 'error');
+      return;
+    }
+    if (users.some(u => u.username.toLowerCase() === cleanUName)) {
+      showToast('⚠️ हा युजरनेम आधीच वापरला आहे! कृपया दुसरा युजरनेम निवडा.', 'error');
+      return;
+    }
+
     onCreate({
-      username: form.username.trim(),
-      password: form.password.trim(),
-      name: form.name.trim(),
-      phone: form.phone.trim(),
+      username: cleanUName,
+      password: cleanPass,
+      name: cleanName,
+      phone: cleanPhone,
       email: form.email.trim(),
-      hotelName: form.hotelName.trim() || 'Hotel Customer',
+      hotelName: cleanHotel,
       address: form.address.trim(),
     });
     setForm({ username: '', password: '', name: '', phone: '', email: '', hotelName: '', address: '' });
@@ -1704,16 +1934,49 @@ function ManageUsers({ users, onCreate, onDelete, onChangePassword, t, navigate,
 
   const handleAdminPasswordChange = () => {
     if (!passwordUserId) return;
-    if (newUserPassword.trim().length < 4) { showToast('Min 4 characters', 'error'); return; }
+    if (newUserPassword.trim().length < 3) { showToast('किमान ३ अक्षरे आवश्यक', 'error'); return; }
     const ok = onChangePassword(passwordUserId, newUserPassword.trim());
     if (ok) { showToast(t('passwordChanged'), 'success'); setPasswordUserId(null); setNewUserPassword(''); }
   };
 
+  const regularUsers = users.filter(u => u.role === 'user');
+  const filteredUsers = regularUsers.filter(u => {
+    if (!search.trim()) return true;
+    const q = search.toLowerCase();
+    return (
+      u.name.toLowerCase().includes(q) ||
+      (u.hotelName && u.hotelName.toLowerCase().includes(q)) ||
+      u.username.toLowerCase().includes(q) ||
+      (u.phone && u.phone.includes(q))
+    );
+  });
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <PageTitle icon={<Users size={20} />} title={t('manageUsers')} onBack={() => navigate('dashboard')} />
+        <div className="flex items-center gap-3">
+          <PageTitle icon={<Users size={20} />} title={t('manageUsers')} onBack={() => navigate('dashboard')} />
+          <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold border border-emerald-300 shadow-sm">
+            एकूण हॉटेल्स: {regularUsers.length}
+          </span>
+        </div>
         <button onClick={() => setShow(!show)} className="btn-primary"><UserPlus size={16} /> {t('createUser')}</button>
+      </div>
+
+      {/* SEARCH BAR */}
+      <div className="relative max-w-md">
+        <input
+          type="text"
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          placeholder="🔍 हॉटेलचे नाव, संपर्क व्यक्ती, फोन किंवा युजरनेम शोधा..."
+          className="input-modern pr-8"
+        />
+        {search && (
+          <button onClick={() => setSearch('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+            <X size={16} />
+          </button>
+        )}
       </div>
 
       {show && (
@@ -1740,15 +2003,31 @@ function ManageUsers({ users, onCreate, onDelete, onChangePassword, t, navigate,
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">{t('username')} *</label>
-              <input value={form.username} onChange={e => setForm({ ...form, username: e.target.value })} className="input-modern" placeholder="उदा. hotel_jagdamb" required />
+              <input value={form.username} onChange={e => setForm({ ...form, username: e.target.value.toLowerCase().replace(/\s+/g, '_') })} className="input-modern" placeholder="उदा. hotel_jagdamb" required />
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">{t('password')} *</label>
               <PasswordInput value={form.password} onChange={v => setForm({ ...form, password: v })} placeholder={t('password')} required />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">{t('phone')}</label>
-              <input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} className="input-modern" placeholder="9876543210" />
+              <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">
+                {t('phone')} (१० अंकी मोबाईल नंबर)
+              </label>
+              <div className="relative">
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  value={form.phone}
+                  onChange={e => setForm({ ...form, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })}
+                  className="input-modern tracking-wider pr-14"
+                  placeholder="9876543210"
+                />
+                <span className="absolute right-3 top-2.5 text-[11px] font-bold text-slate-400">
+                  {form.phone.length}/10
+                </span>
+              </div>
+              <p className="text-[10px] text-slate-400 mt-1">फक्त १० अंकी मोबाईल नंबर टाका.</p>
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">
@@ -1764,6 +2043,79 @@ function ManageUsers({ users, onCreate, onDelete, onChangePassword, t, navigate,
             <div className="md:col-span-2 flex gap-3 justify-end pt-2">
               <button type="button" onClick={() => setShow(false)} className="px-5 py-2.5 rounded-xl border-2 border-slate-200 text-slate-500 font-semibold hover:bg-slate-50 transition-all text-sm">{t('cancel')}</button>
               <button type="submit" className="btn-primary"><UserPlus size={16} /> खाते तयार करा</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {editingUser && (
+        <div className="glass-card rounded-2xl p-6 anim-scaleIn border-2 border-blue-400 bg-white/95 shadow-xl">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
+              <Edit3 size={18} className="text-blue-600" /> वापरकर्ता माहिती बदला / सुधारणा करा
+            </h3>
+            <button type="button" onClick={() => setEditingUser(null)} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors">
+              <X size={18} />
+            </button>
+          </div>
+
+          <form onSubmit={handleEditSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">{t('name')} *</label>
+              <input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} className="input-modern" required />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-emerald-700 mb-1.5 uppercase tracking-wider flex items-center gap-1">
+                <Building2 size={13} /> हॉटेल / मेस / फर्मचे नाव *
+              </label>
+              <input value={editForm.hotelName} onChange={e => setEditForm({ ...editForm, hotelName: e.target.value })} className="input-modern border-emerald-300 focus:border-emerald-500" required />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">{t('username')} (लॉगिन आयडी) *</label>
+              <input value={editForm.username} onChange={e => setEditForm({ ...editForm, username: e.target.value.toLowerCase().replace(/\s+/g, '_') })} className="input-modern" required />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">
+                {t('phone')} (१० अंकी मोबाईल नंबर)
+              </label>
+              <div className="relative">
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  value={editForm.phone}
+                  onChange={e => setEditForm({ ...editForm, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })}
+                  className="input-modern tracking-wider pr-14"
+                  placeholder="9876543210"
+                />
+                <span className="absolute right-3 top-2.5 text-[11px] font-bold text-slate-400">
+                  {editForm.phone.length}/10
+                </span>
+              </div>
+              <p className="text-[10px] text-slate-400 mt-1">फक्त १० अंकी मोबाईल नंबर टाका.</p>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">
+                गुगल लॉगिनसाठी Gmail (Google Login Email)
+              </label>
+              <input type="email" value={editForm.email} onChange={e => setEditForm({ ...editForm, email: e.target.value })} className="input-modern" placeholder="hotel@gmail.com" />
+              <p className="text-[10px] text-slate-400 mt-1">💡 हे Gmail नोंदवल्यास युजर एका क्लिकवर गुगलने लॉगिन करू शकेल.</p>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">
+                नवीन पासवर्ड (बदलायचा असल्यास टाका)
+              </label>
+              <PasswordInput value={editForm.password} onChange={v => setEditForm({ ...editForm, password: v })} placeholder="पासवर्ड न बदलल्यास रिकामे ठेवा" />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">डिलिव्हरी पत्ता / परिसर</label>
+              <input value={editForm.address} onChange={e => setEditForm({ ...editForm, address: e.target.value })} className="input-modern" placeholder="उदा. भाजी मार्केटजवळ, स्टेशन रोड" />
+            </div>
+            <div className="md:col-span-2 flex gap-3 justify-end pt-2">
+              <button type="button" onClick={() => setEditingUser(null)} className="px-5 py-2.5 rounded-xl border-2 border-slate-200 text-slate-500 font-semibold hover:bg-slate-50 transition-all text-sm">{t('cancel')}</button>
+              <button type="submit" disabled={editLoading} className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-sm shadow-md flex items-center gap-1.5 active:scale-95">
+                <CheckCircle size={16} /> {editLoading ? 'जतन करत आहे...' : 'माहिती जतन करा'}
+              </button>
             </div>
           </form>
         </div>
@@ -1785,59 +2137,72 @@ function ManageUsers({ users, onCreate, onDelete, onChangePassword, t, navigate,
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 stagger">
-        {users.filter(u => u.role === 'user').map(user => (
-          <div key={user.id} className="glass-card rounded-2xl p-5 anim-fadeUp border border-slate-100/80 shadow-sm hover:shadow-md transition-shadow">
-            <div className="flex items-start gap-3 mb-3">
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-400 to-green-600 flex items-center justify-center text-white text-lg font-bold shadow-lg shadow-emerald-500/20 flex-shrink-0">
-                {user.name[0]}
+      {filteredUsers.length === 0 ? (
+        <div className="glass-card rounded-2xl p-10 text-center text-slate-500 border border-slate-200 bg-white/70">
+          <Users size={40} className="mx-auto mb-3 text-emerald-400" />
+          <p className="font-bold text-slate-700 text-base">कोणताही वापरकर्ता आढळला नाही</p>
+          <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+            {search ? 'तुमच्या शोधाशी जुळणारा कोणताही वापरकर्ता नाही.' : 'अद्याप कोणतेही हॉटेल किंवा ग्राहक नोंदणीकृत नाही. वरील "वापरकर्ता तयार करा" बटणावर क्लिक करा.'}
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 stagger">
+          {filteredUsers.map(user => (
+            <div key={user.id} className="glass-card rounded-2xl p-5 anim-fadeUp border border-slate-100/80 shadow-sm hover:shadow-md transition-shadow">
+              <div className="flex items-start gap-3 mb-3">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-400 to-green-600 flex items-center justify-center text-white text-lg font-bold shadow-lg shadow-emerald-500/20 flex-shrink-0">
+                  {user.name[0]}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-bold text-slate-800 truncate">{user.name}</p>
+                  {user.hotelName && (
+                    <p className="text-xs font-bold text-emerald-700 truncate flex items-center gap-1 mt-0.5">
+                      <Building2 size={13} className="text-emerald-600 flex-shrink-0" /> {user.hotelName}
+                    </p>
+                  )}
+                  <p className="text-[11px] text-slate-400 font-medium mt-0.5">@{user.username}</p>
+                </div>
               </div>
-              <div className="flex-1 min-w-0">
-                <p className="font-bold text-slate-800 truncate">{user.name}</p>
-                {user.hotelName && (
-                  <p className="text-xs font-bold text-emerald-700 truncate flex items-center gap-1 mt-0.5">
-                    <Building2 size={13} className="text-emerald-600 flex-shrink-0" /> {user.hotelName}
-                  </p>
+
+              <div className="space-y-1.5 text-xs text-slate-600 bg-slate-50/70 p-2.5 rounded-xl border border-slate-100 mb-3.5">
+                <div className="flex items-center gap-2">
+                  <Phone size={12} className="text-emerald-500 flex-shrink-0" />
+                  <span className="truncate">{user.phone || 'फोन नंबर नाही'}</span>
+                </div>
+                {user.email ? (
+                  <div className="flex items-center gap-2 text-slate-900 font-semibold">
+                    <Mail size={12} className="text-slate-900 flex-shrink-0" />
+                    <span className="truncate">{user.email}</span>
+                    <span className="text-[9px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded font-bold ml-auto flex-shrink-0">गुगल लॉगिन</span>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2 text-slate-400 text-[11px]">
+                    <Mail size={12} className="flex-shrink-0" />
+                    <span>ईमेल ब्लँक (नोंदवलेले नाही)</span>
+                  </div>
                 )}
-                <p className="text-[11px] text-slate-400 font-medium mt-0.5">@{user.username}</p>
+                {user.address && (
+                  <div className="text-[11px] text-slate-500 truncate pt-0.5">
+                    📍 {user.address}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                <button onClick={() => startEdit(user)} className="py-2 px-1 rounded-xl border border-blue-200 text-blue-700 bg-blue-50/70 hover:bg-blue-100 hover:border-blue-300 text-xs font-bold transition-all flex items-center justify-center gap-1 active:scale-95" title="माहिती बदला">
+                  <Edit3 size={13} /> बदला
+                </button>
+                <button onClick={() => { setPasswordUserId(user.id); setNewUserPassword(''); }} className="py-2 px-1 rounded-xl border border-emerald-200 text-emerald-700 bg-emerald-50/70 hover:bg-emerald-100 hover:border-emerald-300 text-xs font-bold transition-all flex items-center justify-center gap-1 active:scale-95" title="पासवर्ड बदला">
+                  <KeyRound size={13} /> पासवर्ड
+                </button>
+                <button onClick={() => onDelete(user.id)} className="py-2 px-1 rounded-xl border border-red-200 text-red-600 bg-red-50/70 hover:bg-red-100 hover:border-red-300 text-xs font-bold transition-all flex items-center justify-center gap-1 active:scale-95" title="वापरकर्ता हटवा">
+                  <Trash2 size={13} /> हटवा
+                </button>
               </div>
             </div>
-
-            <div className="space-y-1.5 text-xs text-slate-600 bg-slate-50/70 p-2.5 rounded-xl border border-slate-100 mb-3.5">
-              <div className="flex items-center gap-2">
-                <Phone size={12} className="text-emerald-500 flex-shrink-0" />
-                <span className="truncate">{user.phone || 'फोन नंबर नाही'}</span>
-              </div>
-              {user.email ? (
-                <div className="flex items-center gap-2 text-emerald-800 font-medium">
-                  <Mail size={12} className="text-emerald-600 flex-shrink-0" />
-                  <span className="truncate">{user.email}</span>
-                  <span className="text-[9px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold ml-auto flex-shrink-0">गुगल लॉगिन</span>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2 text-slate-400 text-[11px]">
-                  <Mail size={12} className="flex-shrink-0" />
-                  <span>गुगल ईमेल नोंदवलेले नाही</span>
-                </div>
-              )}
-              {user.address && (
-                <div className="text-[11px] text-slate-500 truncate pt-0.5">
-                  📍 {user.address}
-                </div>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button onClick={() => { setPasswordUserId(user.id); setNewUserPassword(''); }} className="py-2 rounded-xl border-2 border-emerald-200/60 text-emerald-600 text-xs font-bold hover:bg-emerald-50 hover:border-emerald-300 transition-all flex items-center justify-center gap-1.5 active:scale-95">
-                <KeyRound size={13} /> {t('changePassword')}
-              </button>
-              <button onClick={() => onDelete(user.id)} className="py-2 rounded-xl border-2 border-red-200/60 text-red-400 text-xs font-bold hover:bg-red-50 hover:text-red-600 hover:border-red-300 transition-all flex items-center justify-center gap-1.5 active:scale-95">
-                <Trash2 size={13} /> {t('delete')}
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -2261,11 +2626,15 @@ function AdminReports({ orders, users, t, lang, onTogglePayment, navigate, onOpe
 /* ================================================================
    PROFILE PAGE — Edit Profile + Change Password
    ================================================================ */
-function ProfilePage({ user, t, navigate, onChangePassword, onUpdateProfile, showToast }: {
-  user: User; t: (k: string) => string; navigate: (tab: string) => void;
+function ProfilePage({ user, t, lang = 'mr', navigate, onChangePassword, onUpdateProfile, showToast, onOpenShortcutModal, isInstallable, isInstalled, onTriggerInstall }: {
+  user: User; t: (k: string) => string; lang?: Language; navigate: (tab: string) => void;
   onChangePassword: (userId: string, oldPw: string, newPw: string) => boolean;
   onUpdateProfile: (userId: string, data: { name?: string; username?: string; phone?: string; email?: string; hotelName?: string; address?: string }) => void;
   showToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+  onOpenShortcutModal?: () => void;
+  isInstallable?: boolean;
+  isInstalled?: boolean;
+  onTriggerInstall?: () => Promise<boolean>;
 }) {
   const [currentPw, setCurrentPw] = useState('');
   const [newPw, setNewPw] = useState('');
@@ -2290,10 +2659,15 @@ function ProfilePage({ user, t, navigate, onChangePassword, onUpdateProfile, sho
   const handleProfileSave = () => {
     if (!editName.trim()) { showToast('Name required', 'error'); return; }
     if (!editUsername.trim()) { showToast('Username required', 'error'); return; }
+    const cleanPhone = editPhone.replace(/\D/g, '').slice(0, 10);
+    if (cleanPhone && cleanPhone.length !== 10) {
+      showToast('⚠️ मोबाईल नंबर बरोबर १० अंकी असावा (उदा. 9876543210)', 'error');
+      return;
+    }
     onUpdateProfile(user.id, {
       name: editName.trim(),
       username: editUsername.trim(),
-      phone: editPhone.trim(),
+      phone: cleanPhone,
       email: editEmail.trim(),
       hotelName: editHotelName.trim(),
       address: editAddress.trim(),
@@ -2329,11 +2703,15 @@ function ProfilePage({ user, t, navigate, onChangePassword, onUpdateProfile, sho
                       <Phone size={12} className="text-slate-400" /> {user.phone}
                     </span>
                   )}
-                  {user.email && (
-                    <span className="text-xs text-slate-600 flex items-center gap-1 bg-slate-50 px-2.5 py-0.5 rounded-full border border-slate-200">
-                      <Mail size={12} className="text-slate-400" /> {user.email}
+                  {user.email ? (
+                    <span className="text-xs text-slate-900 font-bold flex items-center gap-1 bg-slate-50 px-2.5 py-0.5 rounded-full border border-slate-200">
+                      <Mail size={12} className="text-slate-900" /> {user.email}
                     </span>
-                  )}
+                  ) : user.role === 'admin' ? (
+                    <span className="text-xs text-slate-500 font-medium flex items-center gap-1 bg-slate-50 px-2.5 py-0.5 rounded-full border border-slate-200">
+                      <Mail size={12} className="text-slate-400" /> ईमेल: ब्लँक (रिकामा)
+                    </span>
+                  ) : null}
                 </div>
                 {user.address && (
                   <p className="text-xs text-slate-500 mt-2 bg-slate-50/70 p-2 rounded-xl border border-slate-100">
@@ -2366,8 +2744,24 @@ function ProfilePage({ user, t, navigate, onChangePassword, onUpdateProfile, sho
                   <input value={editUsername} onChange={e => setEditUsername(e.target.value)} className="input-modern text-sm py-2" />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-400 mb-1 uppercase">{t('phone')}</label>
-                  <input value={editPhone} onChange={e => setEditPhone(e.target.value)} className="input-modern text-sm py-2" placeholder="9876543210" />
+                  <label className="block text-[10px] font-bold text-slate-400 mb-1 uppercase">
+                    {t('phone')} (१० अंकी मोबाईल नंबर)
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
+                      value={editPhone}
+                      onChange={e => setEditPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                      className="input-modern text-sm py-2 tracking-wider pr-14"
+                      placeholder="9876543210"
+                    />
+                    <span className="absolute right-3 top-2.5 text-[11px] font-bold text-slate-400">
+                      {editPhone.length}/10
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-slate-400 mt-1">फक्त १० अंकी मोबाईल नंबर टाका.</p>
                 </div>
                 <div>
                   <label className="block text-[10px] font-bold text-slate-400 mb-1 uppercase">{t('email')} (Google Login)</label>
@@ -2422,6 +2816,39 @@ function ProfilePage({ user, t, navigate, onChangePassword, onUpdateProfile, sho
           </button>
         </form>
       </div>
+
+      {/* Android Shortcut Card */}
+      <div className="glass-card rounded-2xl p-6 anim-fadeUp border border-emerald-200/80 bg-gradient-to-br from-white/95 to-emerald-50/40">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h3 className="text-base font-bold text-slate-800 mb-1 flex items-center gap-2">
+              <Smartphone size={18} className="text-emerald-600" />
+              {lang === 'mr' ? 'Android मोबाईलवर ॲप शॉर्टकट' : 'Android Mobile Shortcut'}
+            </h3>
+            <p className="text-xs text-slate-600 leading-relaxed max-w-xl mb-3">
+              {lang === 'mr'
+                ? 'तुमच्या मोबाईल स्क्रीनवर Freshvegekart चे ॲप आयकॉन बनवा. एका क्लिकवर थेट साइट उघडेल आणि खरेदी करणे सोपे होईल.'
+                : 'Add a Freshvegekart shortcut icon to your phone home screen to open the app with a single click.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                if (isInstallable && onTriggerInstall) onTriggerInstall();
+                else if (onOpenShortcutModal) onOpenShortcutModal();
+              }}
+              className="btn-primary text-xs py-2.5 px-4 flex items-center gap-2 active:scale-95 shadow-md shadow-emerald-600/20"
+            >
+              <Smartphone size={16} />
+              {isInstalled
+                ? (lang === 'mr' ? 'ॲप इन्स्टॉल आहे (मार्गदर्शक पुन्हा पहा)' : 'Installed (View Guide)')
+                : (lang === 'mr' ? '📲 मोबाईल स्क्रीनवर शॉर्टकट जोडा' : '📲 Add Shortcut to Home Screen')}
+            </button>
+          </div>
+          <div className="hidden sm:flex w-16 h-16 rounded-2xl bg-emerald-100/80 border border-emerald-200 items-center justify-center text-3xl shadow-sm">
+            🥬
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -2429,10 +2856,14 @@ function ProfilePage({ user, t, navigate, onChangePassword, onUpdateProfile, sho
 /* ================================================================
    USER DASHBOARD
    ================================================================ */
-function UserDash({ orders, currentUser, t, lang, navigate, onOpenInvoice, onOpenWhatsApp }: SharedProps & {
+function UserDash({ orders, currentUser, t, lang, navigate, onOpenInvoice, onOpenWhatsApp, isInstallable, isInstalled, onOpenShortcutModal, onTriggerInstall }: SharedProps & {
   currentUser: User;
   onOpenInvoice?: (order: Order) => void;
   onOpenWhatsApp?: (order: Order) => void;
+  isInstallable?: boolean;
+  isInstalled?: boolean;
+  onOpenShortcutModal?: () => void;
+  onTriggerInstall?: () => Promise<boolean>;
 }) {
   const my = orders.filter(o => o.userId === currentUser.id);
   const totalSpent = my.filter(o => o.status === 'approved').reduce((s, o) => s + o.totalAmount, 0);
@@ -2443,6 +2874,15 @@ function UserDash({ orders, currentUser, t, lang, navigate, onOpenInvoice, onOpe
   return (
     <div className="space-y-6">
       <PageTitle icon={<Sparkles size={20} />} title={t('dashboard')} />
+
+      {!isInstalled && onOpenShortcutModal && (
+        <AndroidShortcutBanner
+          lang={lang}
+          onOpenGuide={onOpenShortcutModal}
+          onInstall={onTriggerInstall}
+          isInstallable={isInstallable}
+        />
+      )}
 
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-emerald-600 via-green-600 to-teal-600 p-6 md:p-8 text-white shadow-xl shadow-emerald-500/15 anim-fadeUp">
         <div className="absolute top-0 right-0 w-64 h-64 bg-white/5 rounded-full -translate-y-1/2 translate-x-1/3" />

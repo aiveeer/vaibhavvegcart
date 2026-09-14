@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#047857" />
+    </linearGradient>
+    <filter id="dropShadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-opacity="0.25" />
+    </filter>
+  </defs>
+  <!-- Background -->
+  <rect width="512" height="512" rx="128" fill="url(#bgGrad)" />
+  
+  <!-- Content Group with Shadow -->
+  <g filter="url(#dropShadow)">
+    <!-- Basket Handle Arc -->
+    <path d="M 160 270 C 160 170, 352 170, 352 270" fill="none" stroke="#FFFFFF" stroke-width="24" stroke-linecap="round" />
+    
+    <!-- Leaves / Veggies behind rim -->
+    <path d="M 230 220 C 210 160, 240 140, 256 170 C 272 140, 302 160, 282 220 Z" fill="#86EFAC" />
+    <!-- Carrot -->
+    <polygon points="256,260 236,170 276,170" fill="#F97316" />
+    
+    <!-- Basket Body -->
+    <path d="M 120 260 L 392 260 L 360 410 C 356 425, 342 436, 326 436 L 186 436 C 170 436, 156 425, 152 410 Z" fill="#FFFFFF" />
+    
+    <!-- Basket Weave Pattern details -->
+    <line x1="130" y1="295" x2="382" y2="295" stroke="#E2E8F0" stroke-width="6" />
+    <line x1="140" y1="340" x2="372" y2="340" stroke="#E2E8F0" stroke-width="6" />
+    <line x1="150" y1="385" x2="362" y2="385" stroke="#E2E8F0" stroke-width="6" />
+    
+    <line x1="200" y1="260" x2="190" y2="436" stroke="#E2E8F0" stroke-width="5" />
+    <line x1="256" y1="260" x2="256" y2="436" stroke="#10B981" stroke-width="6" />
+    <line x1="312" y1="260" x2="322" y2="436" stroke="#E2E8F0" stroke-width="5" />
+  </g>
+</svg>

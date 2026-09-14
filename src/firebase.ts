@@ -13,6 +13,7 @@ import {
   initializeFirestore,
   doc,
   getDoc,
+  getDocFromServer,
   collection,
   getDocs,
   setDoc,
@@ -27,16 +28,30 @@ import firebaseConfig from '../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 
-// CRITICAL: Must include firestoreDatabaseId with auto-detect long polling for robust cloud / iframe connectivity
+// CRITICAL: Must use experimentalForceLongPolling for robust iframe / reverse proxy cloud connectivity
+// This completely avoids the WebChannel stream handshake failures in sandboxed containers
 export const db = initializeFirestore(
   app,
   {
-    experimentalAutoDetectLongPolling: true,
+    experimentalForceLongPolling: true,
   },
   firebaseConfig.firestoreDatabaseId
 );
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+
+// Connection verification mandated by Firebase Integration Skill
+export async function testConnection() {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+    console.log('✅ Firestore backend connected successfully');
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.warn('⚠️ Firebase configuration offline check warning:', error.message);
+    }
+  }
+}
+testConnection();
 
 export enum OperationType {
   CREATE = 'create',
@@ -102,5 +117,6 @@ export {
   onSnapshot,
   query,
   where,
-  orderBy
+  orderBy,
+  getDocFromServer
 };

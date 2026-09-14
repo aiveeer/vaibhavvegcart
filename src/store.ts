@@ -184,7 +184,7 @@ export const defaultUsers: User[] = [
     password: 'admin123',
     name: 'Administrator (Freshvegekart)',
     phone: '9876543210',
-    email: 'veer.aiinsight@gmail.com',
+    email: '',
     role: 'admin',
     status: 'active',
     hotelName: 'Freshvegekart Central Office',
@@ -214,6 +214,9 @@ export async function fetchUsers(): Promise<User[]> {
         // Clean up legacy demo accounts if present in Firestore
         if (docSnap.id === 'user1' || docSnap.id === 'user2' || docSnap.id === 'user3') {
           deleteDoc(doc(db, 'users', docSnap.id)).catch(() => {});
+        } else if (docSnap.id === 'admin_primary' || data.role === 'admin') {
+          // Keep admin email blank as requested
+          fetched.push({ ...data, id: docSnap.id, email: '' });
         } else {
           fetched.push({ ...data, id: docSnap.id });
         }
@@ -237,7 +240,7 @@ export async function fetchUsers(): Promise<User[]> {
   }
 }
 
-export async function saveUserDB(user: User): Promise<void> {
+export async function saveUserDB(user: User): Promise<boolean> {
   try {
     const userDocRef = doc(db, 'users', user.id);
     await setDoc(userDocRef, {
@@ -246,10 +249,11 @@ export async function saveUserDB(user: User): Promise<void> {
       status: user.status || 'active'
     }, { merge: true });
     dbOnline = true;
-    console.log('✅ User saved to Firestore:', user.username);
+    console.log('✅ User saved to Firestore successfully:', user.username);
+    return true;
   } catch (error) {
-    console.warn('Firestore saveUserDB error:', error);
-    // Silent fallback to local storage
+    console.warn('Firestore saveUserDB fallback to local storage:', error);
+    return false;
   }
 }
 
@@ -363,6 +367,17 @@ export function subscribeUsers(onUpdate: (users: User[]) => void, isAdmin?: bool
           users.push({ ...data, id: docSnap.id });
         }
       });
+      // Ensure admin primary is preserved
+      if (!users.some(u => u.role === 'admin' || u.username === 'admin')) {
+        users.unshift(defaultUsers[0]);
+      }
+      // Merge with any freshly created local users
+      const localUsers = getStoredUsersLocal();
+      for (const loc of localUsers) {
+        if (!users.some(u => u.id === loc.id || u.username.toLowerCase() === loc.username.toLowerCase())) {
+          users.push(loc);
+        }
+      }
       saveUsersLocal(users);
       onUpdate(users);
     }, (err) => {
@@ -377,7 +392,7 @@ export function subscribeUsers(onUpdate: (users: User[]) => void, isAdmin?: bool
 // ═══════════════════════════════════════════
 // LOCAL STORAGE CACHING
 // ═══════════════════════════════════════════
-const DATA_VERSION = '7';
+const DATA_VERSION = '8';
 function checkVersion() {
   if (localStorage.getItem('vmp_version') !== DATA_VERSION) {
     localStorage.removeItem('vmp_users');
@@ -393,10 +408,10 @@ export function getStoredUsersLocal(): User[] {
   if (stored) {
     try {
       const parsed = JSON.parse(stored) as User[];
-      // Ensure admin has password set
+      // Ensure admin has password set and email is blank
       const withAdmin = parsed.map(u => {
-        if (u.role === 'admin' && !u.password) {
-          return { ...u, password: 'admin123' };
+        if (u.role === 'admin') {
+          return { ...u, password: u.password || 'admin123', email: '' };
         }
         return u;
       });
