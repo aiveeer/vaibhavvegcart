@@ -33,7 +33,7 @@ async function createPdfDoc(opts: DocFrontOptions) {
   doc.setFontSize(18);
   doc.setTextColor(16, 185, 129);
   doc.setFont(fontData ? 'NotoDevnagari' : 'helvetica', 'bold');
-  doc.text('Vaibhav Fruit & Vegetable Supplier', 14, 14);
+  doc.text('Vaibhav Fruit & Vegetable Supplier, Manwat', 14, 14);
   doc.setDrawColor(16, 185, 129);
   doc.setLineWidth(0.6);
   doc.line(14, 17.5, 283, 17.5);
@@ -46,7 +46,7 @@ async function createPdfDoc(opts: DocFrontOptions) {
 
   // Meta
   if (opts.meta) {
-    doc.setFontSize(7.5);
+    doc.setFontSize(8);
     doc.setTextColor(100, 116, 139);
     doc.text(opts.meta, 14, 29.5);
   }
@@ -60,7 +60,7 @@ async function createPdfDoc(opts: DocFrontOptions) {
 
   doc.setFontSize(9);
   doc.setTextColor(15, 23, 42);
-  const kpiText = opts.kpis.map(([l, v]) => `${l}: ${typeof v === 'number' ? 'Rs. ' + v.toLocaleString('en-IN') : v}`).join('    |    ');
+  const kpiText = opts.kpis.map(([l, v]) => `${l}: ${typeof v === 'number' ? '₹' + v.toLocaleString('en-IN') : v}`).join('    |    ');
   doc.text(kpiText, 20, boxY + 5.5);
 
   const startY = boxY + (opts.kpis.length > 2 ? 20 : 13);
@@ -88,40 +88,42 @@ export async function generatePdfReport(
     columnStyles[i] = { cellWidth: c.width * ratio, halign: c.align, nowrap: false };
   });
 
+  const grandTotal = opts.kpis.find(([l]) => l.toLowerCase().includes('total') || l.toLowerCase().includes('एकूण'))?.[1] || 0;
+
   autoTable(doc, {
     head: [headers],
     body,
-    foot: [['', '', '', 'GRAND TOTAL', 'Rs.' + (opts.kpis.find(([l]) => l.toLowerCase().includes('total'))?.[1] || 0).toLocaleString('en-IN'), '', '', '', '', '', '', '']],
+    foot: [['', '', '', 'GRAND TOTAL / एकूण:', '₹' + (typeof grandTotal === 'number' ? grandTotal.toLocaleString('en-IN') : grandTotal), '', '', '', '', '', '', '']],
     startY,
     styles: {
       font,
-      fontSize: 7.5,
-      cellPadding: 2.2,
+      fontSize: 8,
+      cellPadding: 2.5,
       lineColor: [203, 208, 213],
       lineWidth: 0.15,
-      minCellHeight: 5.5,
+      minCellHeight: 6,
       overflow: 'linebreak',
     },
     headStyles: {
       fillColor: [16, 185, 129],
       textColor: 255,
       fontStyle: 'bold',
-      fontSize: 7.5,
+      fontSize: 8,
       halign: 'center',
-      minCellHeight: 6.5,
+      minCellHeight: 7,
     },
     footStyles: {
       fillColor: [240, 249, 244],
       textColor: [15, 23, 42],
       fontStyle: 'bold',
-      fontSize: 7.5,
+      fontSize: 8,
     },
     alternateRowStyles: { fillColor: [248, 252, 248] },
     columnStyles,
     margin: { left: 14, right: 14, top: startY },
     didDrawPage: () => {
       const pageW = doc.internal.pageSize.width;
-      doc.setFontSize(6.5);
+      doc.setFontSize(7);
       doc.setTextColor(148, 163, 184);
       doc.text(`Vaibhav Fruit & Vegetable Supplier  |  Page ${doc.getCurrentPageInfo().pageNumber}`, 14, doc.internal.pageSize.height - 6);
       doc.text(`Generated: ${new Date().toLocaleDateString('en-IN')}`, pageW - 14, doc.internal.pageSize.height - 6, { align: 'right' });
@@ -160,7 +162,7 @@ export async function generateExcelReport(opts: {
       const cellRef = XLSX.utils.encode_cell({ r: currentRow + rIdx, c: cIdx });
       if (!ws[cellRef]) ws[cellRef] = { v: v, t: typeof v === 'number' ? 'n' : 's' };
       ws[cellRef].s = {
-        font: { bold: rIdx === 0, sz: rIdx === 0 ? 14 : 10, color: { rgb: rIdx === 0 ? 'FF10B981' : 'FF1F2937' } },
+        font: { bold: rIdx === 0, sz: rIdx === 0 ? 14 : 10, color: { rgb: rIdx === 0 ? 'FF059669' : 'FF1F2937' } },
         alignment: { horizontal: 'left', vertical: 'center' },
         fill: rIdx === 0 ? { fgColor: { rgb: 'FFFFFFFF' } } : undefined,
       };
@@ -176,14 +178,14 @@ export async function generateExcelReport(opts: {
   headerLabels.forEach((label, c) => {
     const cellRef = XLSX.utils.encode_cell({ r: headerRowIdx, c });
     ws[cellRef] = { v: label, t: 's', s: {
-      fill: { fgColor: { rgb: 'FF10B981' } },
+      fill: { fgColor: { rgb: 'FF059669' } },
       font: { bold: true, color: { rgb: 'FFFFFFFF' }, sz: 10 },
       alignment: { horizontal: 'center', vertical: 'center' },
       border: { top: thin, bottom: thin, left: thin, right: thin },
     } };
   });
   ws['!rows'] = ws['!rows'] || [];
-  ws['!rows'][headerRowIdx] = { hpt: 20 };
+  ws['!rows'][headerRowIdx] = { hpt: 24 };
   currentRow++;
 
   // ---- Data rows (alternate shading + borders) ----
@@ -197,9 +199,9 @@ export async function generateExcelReport(opts: {
         t: isNum ? 'n' : 's',
         z: isNum ? '#,##0.00' : undefined,
         s: {
-          fill: { fgColor: { rgb: isAlt ? 'FFF8FCFF' : 'FFFFFFFF' } },
-          font: { sz: 9, color: { rgb: 'FF1F2937' } },
-          alignment: { horizontal: isNum ? 'right' : (c === totalCols - 1 ? 'center' : 'left'), vertical: 'center' },
+          fill: { fgColor: { rgb: isAlt ? 'FFF0FDF4' : 'FFFFFFFF' } },
+          font: { sz: 9.5, color: { rgb: 'FF1F2937' } },
+          alignment: { horizontal: isNum ? 'right' : (c === 0 ? 'center' : 'left'), vertical: 'center' },
           border: { top: thin, bottom: thin, left: thin, right: thin },
         },
       };
@@ -208,30 +210,45 @@ export async function generateExcelReport(opts: {
   currentRow += dataRows.length;
 
   // Blank row before footer
-  currentRow += 2;
+  currentRow += 1;
 
-  // ---- Footer row: grand totals summary ----
-  const footerRowIdx = currentRow;
-  const totalKey = summaryFooter.find(([l]) => l.includes('TOTAL'))?.[0];
-  const totalValue = summaryFooter.find(([l]) => l.includes('TOTAL'))?.[1] || 0;
+  // ---- Footer summary rows ----
+  summaryFooter.forEach(([lbl, val]) => {
+    const fIdx = currentRow;
+    const isNumVal = typeof val === 'number';
+    
+    // Label cell
+    const labelRef = XLSX.utils.encode_cell({ r: fIdx, c: totalCols >= 4 ? totalCols - 3 : 0 });
+    ws[labelRef] = {
+      v: lbl,
+      t: 's',
+      s: {
+        fill: { fgColor: { rgb: 'FFE6F4EA' } },
+        font: { bold: true, color: { rgb: 'FF065F46' }, sz: 10 },
+        alignment: { horizontal: 'right', vertical: 'center' },
+        border: { top: thin, bottom: thin, left: thin, right: thin }
+      }
+    };
 
-  headerLabels.forEach((_, c) => {
-    const cellRef = XLSX.utils.encode_cell({ r: footerRowIdx, c });
-    let cellVal: string | number = '';
-    if (c === totalCols - 3) cellVal = 'GRAND ' + (totalKey || 'TOTAL');
-    else if (c === totalCols - 1) cellVal = Number(totalValue) || 0;
-    const isNumVal = typeof cellVal === 'number' && cellVal !== 0 && cellVal !== null;
-    ws[cellRef] = { v: cellVal, t: isNumVal ? 'n' : 's', z: isNumVal ? '#,##0.00' : undefined, s: {
-      fill: { fgColor: { rgb: 'FFF0F9F4' } },
-      font: { bold: true, color: { rgb: 'FF1F2937' }, sz: 10 },
-      alignment: { horizontal: c === totalCols - 1 ? 'right' : 'left', vertical: 'center' },
-      border: { top: thin, bottom: thin, left: thin, right: thin },
-    } };
+    // Value cell
+    const valRef = XLSX.utils.encode_cell({ r: fIdx, c: totalCols - 1 });
+    ws[valRef] = {
+      v: val,
+      t: isNumVal ? 'n' : 's',
+      z: isNumVal ? '#,##0.00' : undefined,
+      s: {
+        fill: { fgColor: { rgb: 'FFE6F4EA' } },
+        font: { bold: true, color: { rgb: 'FF065F46' }, sz: 11 },
+        alignment: { horizontal: 'right', vertical: 'center' },
+        border: { top: thin, bottom: thin, left: thin, right: thin }
+      }
+    };
+    currentRow++;
   });
 
   // ---- Header freeze + Auto Filter ----
   ws['!freeze'] = { xSplit: 0, ySplit: headerRowIdx + 1 };
-  ws['!autofilter'] = { ref: XLSX.utils.encode_range({ r: headerRowIdx, c: 0, e: { r: footerRowIdx - 1, c: totalCols - 1 } }) };
+  ws['!autofilter'] = { ref: XLSX.utils.encode_range({ r: headerRowIdx, c: 0, e: { r: headerRowIdx + dataRows.length, c: totalCols - 1 } }) };
 
   // ---- Workbook ----
   const wb = XLSX.utils.book_new();

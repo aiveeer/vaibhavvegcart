@@ -14,9 +14,9 @@ export default defineConfig(() => {
         includeAssets: ['apple-touch-icon.png', 'icon.svg', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'Freshvegekart',
-          short_name: 'Freshvege',
-          description: 'ताजा भाजीपाला आणि फळे ऑनलाइन घाऊक खरेदी',
+          name: 'वैभव फ्रुट & व्हेजीटेबल सप्लायर',
+          short_name: 'वैभव फ्रुट & व्हेजीटेबल',
+          description: 'ताजा भाजीपाला आणि फळे ऑनलाइन घाऊक खरेदी - तालुका मानवत जिल्हा परभणी',
           theme_color: '#059669',
           background_color: '#f0fdf4',
           display: 'standalone',

@@ -9,6 +9,8 @@ import {
   isOrderWindowOpen, getOrderWindowMessage,
   requestPasswordReset, resetPasswordWithCode,
   subscribeOrders, subscribeUsers,
+  ShopSettings, getStoredShopSettingsLocal, fetchShopSettings, subscribeShopSettings,
+  getStoredProductsLocal, fetchProducts, subscribeProducts, getMarathiUnit, COMMON_UNITS
 } from './store';
 import {
   auth,
@@ -28,10 +30,12 @@ import {
   Filter, CircleDollarSign, BadgeCheck, Phone, UserCog, KeyRound, Eye, EyeOff,
   ClipboardList, ShieldCheck, Mail, Lock, UserPlus, Edit3,
   Building2, MessageCircle, Share2, Smartphone,
+  Store, PackageCheck, QrCode
 } from 'lucide-react';
 import { generatePdfReport, generateExcelReport, type ExportColumn, type ExportRow } from './export-utils';
 import MarathiInvoiceModal, { getWhatsAppBillText } from './components/MarathiInvoiceModal';
 import { useAndroidInstall, AndroidShortcutModal, AndroidShortcutBanner } from './components/AndroidShortcutModal';
+import ShopSettingsAdmin from './components/ShopSettingsAdmin';
 
 type CartRow = { item: VegetableItem; quantity: number };
 
@@ -49,6 +53,8 @@ export default function App() {
   const [cart, setCart] = useState<CartRow[]>([]);
   const [users, setUsers] = useState<User[]>(getStoredUsers);
   const [orders, setOrders] = useState<Order[]>(getStoredOrders);
+  const [shopSettings, setShopSettings] = useState<ShopSettings>(() => getStoredShopSettingsLocal());
+  const [productsCatalog, setProductsCatalog] = useState<VegetableItem[]>(() => getStoredProductsLocal());
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' | 'info' } | null>(null);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [activeInvoiceOrder, setActiveInvoiceOrder] = useState<Order | null>(null);
@@ -60,7 +66,7 @@ export default function App() {
   const openInvoice = (o: Order) => setActiveInvoiceOrder(o);
   const openWhatsApp = (o: Order) => {
     const cust = users.find(u => u.id === o.userId) || (currentUser?.id === o.userId ? currentUser : undefined);
-    const text = getWhatsAppBillText(o, cust);
+    const text = getWhatsAppBillText(o, cust, 'standard', shopSettings, productsCatalog, orders);
     const phone = (o.userPhone || cust?.phone || '').replace(/[^0-9]/g, '');
     const url = phone.length === 10
       ? `https://api.whatsapp.com/send?phone=91${phone}&text=${encodeURIComponent(text)}`
@@ -77,10 +83,12 @@ export default function App() {
         const isStaff = currentUser?.role === 'staff';
         const canSeeAll = isAdmin || isStaff;
 
-        // CRITICAL: Always fetch users from Firestore so new devices and deployments have latest user accounts
-        const [dbUsers, dbOrders] = await Promise.all([
+        // CRITICAL: Always fetch users, shopSettings & products from Firestore so all devices stay up-to-date
+        const [dbUsers, dbOrders, dbShopSettings, dbProducts] = await Promise.all([
           fetchUsers(),
-          currentUser ? fetchOrders(currentUser.id, canSeeAll) : Promise.resolve([])
+          currentUser ? fetchOrders(currentUser.id, canSeeAll) : Promise.resolve([]),
+          fetchShopSettings(),
+          fetchProducts()
         ]);
         if (cancelled) return;
 
@@ -91,6 +99,12 @@ export default function App() {
         if (dbOrders && dbOrders.length > 0) {
           setOrders(dbOrders);
           saveOrders(dbOrders);
+        }
+        if (dbShopSettings) {
+          setShopSettings(dbShopSettings);
+        }
+        if (dbProducts && dbProducts.length > 0) {
+          setProductsCatalog(dbProducts);
         }
       } catch { /* silent fallback */ }
     })();
@@ -104,10 +118,20 @@ export default function App() {
       if (updatedUsers.length > 0) setUsers(updatedUsers);
     }, true) : () => {};
 
+    const unsubShop = subscribeShopSettings((updatedSettings) => {
+      if (updatedSettings) setShopSettings(updatedSettings);
+    });
+
+    const unsubProds = subscribeProducts((updatedProds) => {
+      if (updatedProds && updatedProds.length > 0) setProductsCatalog(updatedProds);
+    });
+
     return () => {
       cancelled = true;
       unsubOrders();
       unsubUsers();
+      unsubShop();
+      unsubProds();
     };
   }, [currentUser]);
 
@@ -277,7 +301,15 @@ export default function App() {
       showToast(getOrderWindowMessage(lang as Language), 'error');
       return;
     }
-    const newItems = cart.map(c => ({ itemId: c.item.id, name: c.item.name, quantity: c.quantity, price: c.item.price, total: c.quantity * c.item.price }));
+    const newItems = cart.map(c => ({
+      itemId: c.item.id,
+      name: c.item.name,
+      quantity: c.quantity,
+      price: c.item.price,
+      unit: c.item.unit || 'kg',
+      category: c.item.category,
+      total: Math.round(c.quantity * c.item.price * 100) / 100
+    }));
     const now = Date.now();
     const twoHours = 2 * 60 * 60 * 1000;
     const existingOrder = orders.find(o =>
@@ -287,8 +319,13 @@ export default function App() {
       const mergedItems = [...existingOrder.items];
       newItems.forEach(ni => {
         const existing = mergedItems.find(mi => mi.itemId === ni.itemId);
-        if (existing) { existing.quantity += ni.quantity; existing.total = existing.quantity * existing.price; }
-        else mergedItems.push(ni);
+        if (existing) {
+          existing.quantity += ni.quantity;
+          if (ni.unit) existing.unit = ni.unit;
+          existing.total = Math.round(existing.quantity * existing.price * 100) / 100;
+        } else {
+          mergedItems.push(ni);
+        }
       });
       const merged: Order = {
         ...existingOrder,
@@ -325,14 +362,29 @@ export default function App() {
     const upd = orders.map(o => o.id === id ? { ...o, status } : o); setOrders(upd); saveOrders(upd);
     const updated = upd.find(o => o.id === id); if (updated) updateOrderDB(updated);
   };
-  const updateOrderItemPrice = (orderId: string, itemIdx: number, newPrice: number) => {
+  const updateOrderItem = (orderId: string, itemIdx: number, updates: { price?: number; quantity?: number; unit?: string }) => {
     const upd = orders.map(o => {
       if (o.id !== orderId) return o;
-      const newItems = o.items.map((it, i) => i === itemIdx ? { ...it, price: newPrice, total: it.quantity * newPrice } : it);
+      const newItems = o.items.map((it, i) => {
+        if (i !== itemIdx) return it;
+        const newPrice = updates.price !== undefined ? Math.max(0, updates.price) : it.price;
+        const newQty = updates.quantity !== undefined ? Math.max(0.1, updates.quantity) : it.quantity;
+        const newUnit = updates.unit !== undefined ? updates.unit : (it.unit || 'kg');
+        return {
+          ...it,
+          price: newPrice,
+          quantity: newQty,
+          unit: newUnit,
+          total: Math.round(newQty * newPrice * 100) / 100
+        };
+      });
       return { ...o, items: newItems, totalAmount: newItems.reduce((s, it) => s + it.total, 0) };
     });
     setOrders(upd); saveOrders(upd);
     const updated = upd.find(o => o.id === orderId); if (updated) updateOrderDB(updated);
+  };
+  const updateOrderItemPrice = (orderId: string, itemIdx: number, newPrice: number) => {
+    updateOrderItem(orderId, itemIdx, { price: newPrice });
   };
   const togglePayment = (id: string) => {
     const upd = orders.map(o => o.id === id ? { ...o, paymentStatus: o.paymentStatus === 'paid' ? 'unpaid' as const : 'paid' as const } : o);
@@ -603,6 +655,7 @@ export default function App() {
               <NavItem icon={<Home size={18} />} label={t('dashboard')} active={activeTab === 'dashboard'} onClick={() => navigate('dashboard')} />
               {isAdmin ? (<>
                 <NavItem icon={<ClipboardList size={18} />} label={t('orderProcessing')} active={activeTab === 'approveOrders'} onClick={() => navigate('approveOrders')} badge={pendingCount} />
+                <NavItem icon={<Store size={18} />} label={lang === 'mr' ? 'दुकान व QR सेटिंग' : 'Shop & QR Settings'} active={activeTab === 'shopSettings'} onClick={() => navigate('shopSettings')} />
                 <NavItem icon={<BarChart3 size={18} />} label={t('reports')} active={activeTab === 'reports'} onClick={() => navigate('reports')} />
                 <NavItem icon={<Users size={18} />} label={t('manageUsers')} active={activeTab === 'manageUsers'} onClick={() => navigate('manageUsers')} />
                 <NavItem icon={<UserCog size={18} />} label={t('profile')} active={activeTab === 'profile'} onClick={() => navigate('profile')} />
@@ -639,14 +692,15 @@ export default function App() {
         <main className="flex-1 p-3 md:p-6 min-w-0 overflow-x-hidden">
           <div key={activeTab} className="anim-fadeUp">
             {isAdmin ? (<>
-              {activeTab === 'dashboard'     && <AdminDash orders={orders} users={users} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} />}
-              {activeTab === 'approveOrders' && <ApproveOrders orders={orders} users={users} onApprove={approveOrder} onTogglePayment={togglePayment} onUpdatePrice={updateOrderItemPrice} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} />}
-              {activeTab === 'manageUsers'   && <ManageUsers users={users} onCreate={createNewUser} onUpdate={adminUpdateUser} onDelete={deleteUser} onChangePassword={adminChangeUserPassword} t={t} navigate={navigate} showToast={showToast} />}
-              {activeTab === 'reports'        && <AdminReports orders={orders} users={users} t={t} lang={lang} onTogglePayment={togglePayment} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} />}
-              {activeTab === 'profile'       && <ProfilePage user={currentUser} t={t} lang={lang} navigate={navigate} onChangePassword={changePassword} onUpdateProfile={updateProfile} showToast={showToast} onOpenShortcutModal={() => setShowShortcutModal(true)} isInstallable={isInstallable} isInstalled={isInstalled} onTriggerInstall={triggerInstall} />}
+              {activeTab === 'dashboard'       && <AdminDash orders={orders} users={users} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} />}
+              {activeTab === 'approveOrders'   && <ApproveOrders orders={orders} users={users} onApprove={approveOrder} onTogglePayment={togglePayment} onUpdatePrice={updateOrderItemPrice} onUpdateItem={updateOrderItem} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} />}
+              {activeTab === 'shopSettings'    && <ShopSettingsAdmin lang={lang} t={t} navigate={navigate} showToast={showToast} onSettingsUpdated={setShopSettings} />}
+              {activeTab === 'manageUsers'     && <ManageUsers users={users} onCreate={createNewUser} onUpdate={adminUpdateUser} onDelete={deleteUser} onChangePassword={adminChangeUserPassword} t={t} navigate={navigate} showToast={showToast} />}
+              {activeTab === 'reports'         && <AdminReports orders={orders} users={users} t={t} lang={lang} onTogglePayment={togglePayment} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} />}
+              {activeTab === 'profile'         && <ProfilePage user={currentUser} t={t} lang={lang} navigate={navigate} onChangePassword={changePassword} onUpdateProfile={updateProfile} showToast={showToast} onOpenShortcutModal={() => setShowShortcutModal(true)} isInstallable={isInstallable} isInstalled={isInstalled} onTriggerInstall={triggerInstall} />}
             </>) : (<>
               {activeTab === 'dashboard'  && <UserDash orders={orders} currentUser={currentUser} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} isInstallable={isInstallable} isInstalled={isInstalled} onOpenShortcutModal={() => setShowShortcutModal(true)} onTriggerInstall={triggerInstall} />}
-              {activeTab === 'newOrder'   && <NewOrder lang={lang} t={t} onAddToCart={addToCart} cart={cart} navigate={navigate} onUpdateQty={updateCartQty} onSetQty={setCartQty} onRemove={removeFromCart} onPlaceOrder={placeOrder} />}
+              {activeTab === 'newOrder'   && <NewOrder lang={lang} t={t} onAddToCart={addToCart} cart={cart} navigate={navigate} onUpdateQty={updateCartQty} onSetQty={setCartQty} onRemove={removeFromCart} onPlaceOrder={placeOrder} productsCatalog={productsCatalog} />}
               {activeTab === 'myOrders'   && <MyOrders orders={orders} currentUser={currentUser} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} />}
               {activeTab === 'myPayments' && <MyPayments orders={orders} currentUser={currentUser} t={t} lang={lang} navigate={navigate} />}
               {activeTab === 'reports'     && <UserReports orders={orders} currentUser={currentUser} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} />}
@@ -660,6 +714,9 @@ export default function App() {
         <MarathiInvoiceModal
           order={activeInvoiceOrder}
           customer={users.find(u => u.id === activeInvoiceOrder.userId) || (currentUser?.id === activeInvoiceOrder.userId ? currentUser : undefined)}
+          allOrders={orders}
+          customShopSettings={shopSettings}
+          productsCatalog={productsCatalog}
           onClose={() => setActiveInvoiceOrder(null)}
           showToast={showToast}
         />
@@ -846,22 +903,92 @@ function PasswordInput({ value, onChange, placeholder, className, required }: { 
   );
 }
 
-function PriceRow({ item, lang, t, onSetPrice }: { key?: React.Key; item: { name: Record<Language, string>; quantity: number; price: number; total: number }; lang: Language; t: (k: string) => string; onSetPrice: (p: number) => void }) {
+function PriceRow({
+  item,
+  lang,
+  t,
+  onUpdateItem
+}: {
+  key?: React.Key;
+  item: { itemId?: string; name: Record<Language, string>; quantity: number; price: number; total: number; unit?: string };
+  lang: Language;
+  t: (k: string) => string;
+  onUpdateItem: (updates: { price?: number; quantity?: number; unit?: string }) => void;
+}) {
   const [val, setVal] = useState(item.price > 0 ? String(item.price) : '');
+  const [qty, setQty] = useState(String(item.quantity));
   useEffect(() => { setVal(item.price > 0 ? String(item.price) : ''); }, [item.price]);
+  useEffect(() => { setQty(String(item.quantity)); }, [item.quantity]);
+  const currentUnit = item.unit || 'kg';
+
   return (
-    <div className="flex items-center gap-2 text-sm py-2 pl-2 border-l-2 border-slate-200">
-      <span className="text-slate-600 flex-1 text-sm">{item.name[lang]} <span className="text-slate-400 text-xs">× {item.quantity} {t('kg')}</span></span>
-      <div className="flex items-center gap-1 flex-shrink-0">
-        <span className="text-[10px] text-slate-400 font-bold">₹</span>
-        <input type="number" value={val}
-          onChange={e => { setVal(e.target.value); const v = parseFloat(e.target.value); if (!isNaN(v) && v > 0) onSetPrice(v); }}
-          placeholder={t('setPrice')}
-          className="w-20 text-center text-xs font-bold py-1.5 rounded-lg border-2 border-amber-400 bg-amber-50 outline-none focus:border-emerald-500 focus:bg-white transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none placeholder:text-amber-300 placeholder:font-normal"
-          min="0" step="1"
-        />
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-sm py-2.5 px-3 rounded-xl bg-slate-50/80 border border-slate-200/80 hover:border-emerald-300 hover:bg-white transition-all shadow-xs">
+      <div className="flex items-center gap-2 min-w-0 flex-1">
+        <div className="min-w-0">
+          <p className="text-slate-800 font-bold text-xs sm:text-sm truncate">{item.name[lang]}</p>
+          {lang !== 'en' && <p className="text-[10px] text-slate-400 truncate">{item.name.en}</p>}
+        </div>
       </div>
-      <span className={`font-bold min-w-[55px] text-right text-xs ${item.total > 0 ? 'text-emerald-700' : 'text-slate-300'}`}>= ₹{item.total}</span>
+
+      <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap justify-end">
+        {/* Quantity (प्रमाण) */}
+        <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2 py-1 shadow-2xs">
+          <span className="text-[10px] text-slate-400 font-medium whitespace-nowrap">{lang === 'mr' ? 'प्रमाण:' : 'Qty:'}</span>
+          <input
+            type="number"
+            value={qty}
+            onChange={e => {
+              setQty(e.target.value);
+              const q = parseFloat(e.target.value);
+              if (!isNaN(q) && q > 0) onUpdateItem({ quantity: q });
+            }}
+            className="w-14 text-center text-xs font-bold text-slate-800 outline-none focus:text-emerald-700 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            min="0.1"
+            step="0.5"
+            title={lang === 'mr' ? 'प्रमाण / संख्या' : 'Quantity'}
+          />
+        </div>
+
+        {/* Unit / नग प्रकार Selector */}
+        <div className="flex items-center">
+          <select
+            value={currentUnit}
+            onChange={e => onUpdateItem({ unit: e.target.value })}
+            className="text-[11px] font-bold py-1.5 px-2 rounded-lg border-2 border-emerald-400 bg-emerald-50 text-emerald-800 outline-none focus:border-emerald-600 cursor-pointer shadow-2xs"
+            title={lang === 'mr' ? 'नग / एकक बदला (उदा. किलो, जुडी, नग)' : 'Change Unit (e.g. kg, bunch, pc)'}
+          >
+            {COMMON_UNITS.map(u => (
+              <option key={u.value} value={u.value}>
+                {u.short[lang] || u.short.mr} ({u.label[lang] || u.label.mr})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Rate / भाव */}
+        <div className="flex items-center gap-1 bg-amber-50 border-2 border-amber-400 rounded-lg px-2 py-1 shadow-2xs">
+          <span className="text-[11px] text-amber-700 font-bold">₹</span>
+          <input
+            type="number"
+            value={val}
+            onChange={e => {
+              setVal(e.target.value);
+              const v = parseFloat(e.target.value);
+              if (!isNaN(v) && v >= 0) onUpdateItem({ price: v });
+            }}
+            placeholder={t('setPrice')}
+            className="w-16 text-center text-xs font-bold text-slate-800 bg-transparent outline-none focus:text-amber-800 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none placeholder:text-amber-300 placeholder:font-normal"
+            min="0"
+            step="1"
+            title={lang === 'mr' ? 'दर / भाव (₹)' : 'Rate (₹)'}
+          />
+        </div>
+
+        {/* Total (एकूण) */}
+        <span className={`font-black min-w-[65px] text-right text-xs sm:text-sm ${item.total > 0 ? 'text-emerald-700' : 'text-slate-300'}`}>
+          = ₹{item.total}
+        </span>
+      </div>
     </div>
   );
 }
@@ -1450,11 +1577,12 @@ function AdminDash({ orders, users, t, lang, navigate, onOpenInvoice, onOpenWhat
 /* ================================================================
    APPROVE ORDERS — User names → click → category-wise items → rate
    ================================================================ */
-function ApproveOrders({ orders, users, onApprove, onTogglePayment, onUpdatePrice, t, lang, navigate, onOpenInvoice, onOpenWhatsApp }: SharedProps & {
+function ApproveOrders({ orders, users, onApprove, onTogglePayment, onUpdatePrice, onUpdateItem, t, lang, navigate, onOpenInvoice, onOpenWhatsApp }: SharedProps & {
   users?: User[];
   onApprove: (id: string, s: 'approved' | 'rejected') => void;
   onTogglePayment: (id: string) => void;
   onUpdatePrice: (orderId: string, itemIdx: number, newPrice: number) => void;
+  onUpdateItem?: (orderId: string, itemIdx: number, updates: { price?: number; quantity?: number; unit?: string }) => void;
   onOpenInvoice?: (order: Order) => void;
   onOpenWhatsApp?: (order: Order) => void;
 }) {
@@ -1774,9 +1902,18 @@ function ApproveOrders({ orders, users, onApprove, onTogglePayment, onUpdatePric
                                 cat === 'englishVegetables' ? 'bg-blue-100 text-blue-700' : 'bg-orange-100 text-orange-700'}`}>
                                 {t(cat)}
                               </div>
-                              <div className="space-y-1">
+                              <div className="space-y-1.5">
                                 {entries.map(({ item, realIdx }, idx) => (
-                                  <PriceRow key={idx} item={item} lang={lang} t={t} onSetPrice={p => onUpdatePrice(order.id, realIdx, p)} />
+                                  <PriceRow
+                                    key={idx}
+                                    item={item}
+                                    lang={lang}
+                                    t={t}
+                                    onUpdateItem={updates => {
+                                      if (onUpdateItem) onUpdateItem(order.id, realIdx, updates);
+                                      else if (updates.price !== undefined) onUpdatePrice(order.id, realIdx, updates.price);
+                                    }}
+                                  />
                                 ))}
                               </div>
                             </div>
@@ -2983,12 +3120,15 @@ interface NewOrderProps {
   onSetQty: (id: string, qty: number) => void;
   onRemove: (id: string) => void;
   onPlaceOrder: () => void;
+  productsCatalog?: VegetableItem[];
 }
 
-function NewOrder({ lang, t, onAddToCart, cart, navigate, onUpdateQty, onSetQty, onRemove, onPlaceOrder }: NewOrderProps) {
+function NewOrder({ lang, t, onAddToCart, cart, navigate, onUpdateQty, onSetQty, onRemove, onPlaceOrder, productsCatalog }: NewOrderProps) {
   const [cat, setCat] = useState<'vegetables' | 'englishVegetables' | 'fruits'>('vegetables');
   const [search, setSearch] = useState('');
   const [qtyInputs, setQtyInputs] = useState<Record<string, string>>({});
+
+  const activeCatalog = productsCatalog && productsCatalog.length > 0 ? productsCatalog : allProducts;
 
   const cats = [
     { key: 'vegetables' as const, emoji: '🥬', grad: 'from-green-500 to-emerald-600' },
@@ -3002,7 +3142,7 @@ function NewOrder({ lang, t, onAddToCart, cart, navigate, onUpdateQty, onSetQty,
     return counts;
   }, [cart]);
 
-  const items = allProducts.filter(p => p.category === cat && (search === '' || p.name[lang].toLowerCase().includes(search.toLowerCase()) || p.name.en.toLowerCase().includes(search.toLowerCase())));
+  const items = activeCatalog.filter(p => p.category === cat && (search === '' || p.name[lang].toLowerCase().includes(search.toLowerCase()) || p.name.en.toLowerCase().includes(search.toLowerCase())));
 
   const handleAdd = (item: VegetableItem) => {
     const raw = qtyInputs[item.id];
@@ -3078,13 +3218,14 @@ function NewOrder({ lang, t, onAddToCart, cart, navigate, onUpdateQty, onSetQty,
             {items.map((item, idx) => {
               const inCart = getCartQty(item.id);
               const inputVal = qtyInputs[item.id] || '';
+              const unitDisplay = getMarathiUnit(item.unit, lang);
               return (
                 <div key={item.id}
                   className={`glass-card rounded-2xl p-3 flex flex-col items-center gap-1.5 anim-fadeUp text-center relative transition-all ${inCart > 0 ? 'ring-2 ring-emerald-400 bg-emerald-50/40' : ''}`}
                   style={{ animationDelay: `${Math.min(idx * 0.015, 0.3)}s` }}>
                   {inCart > 0 && (
                     <div className="absolute -top-1.5 -right-1.5 min-w-[22px] h-[22px] px-1 bg-gradient-to-r from-emerald-500 to-green-600 text-white text-[10px] font-black rounded-full flex items-center justify-center shadow-lg shadow-emerald-500/30 z-10">
-                      {inCart}
+                      {inCart} {unitDisplay}
                     </div>
                   )}
                   <div className={`w-12 h-12 rounded-xl flex items-center justify-center text-2xl border transition-colors ${
@@ -3092,17 +3233,22 @@ function NewOrder({ lang, t, onAddToCart, cart, navigate, onUpdateQty, onSetQty,
                     {item.emoji}
                   </div>
                   <p className="font-bold text-sm text-slate-800 leading-tight line-clamp-2 min-h-[36px] w-full">{item.name[lang]}</p>
-                  {lang !== 'en' && <p className="text-[10px] text-slate-400 leading-tight truncate w-full">{item.name.en}</p>}
+                  <div className="flex items-center gap-1">
+                    {lang !== 'en' && <span className="text-[10px] text-slate-400 leading-tight truncate">{item.name.en}</span>}
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold border border-emerald-100/60">
+                      {unitDisplay}
+                    </span>
+                  </div>
                   <div className="w-full mt-auto pt-1 flex flex-col gap-1">
                     <input
                       type="number"
                       value={inputVal}
                       onChange={e => setQtyInputs(prev => ({ ...prev, [item.id]: e.target.value }))}
                       onKeyDown={e => { if (e.key === 'Enter') handleAdd(item); }}
-                      placeholder={item.unit}
+                      placeholder={`${unitDisplay}`}
                       min="0"
-                      step="0.5"
-                      className="w-full text-center text-[11px] font-bold py-1.5 rounded-lg border border-slate-200/80 bg-white/70 outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-200 transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none placeholder:text-slate-300 placeholder:font-normal"
+                      step={item.unit === 'piece' || item.unit === 'bunch' ? "1" : "0.5"}
+                      className="w-full text-center text-[11px] font-bold py-1.5 rounded-lg border border-slate-200/80 bg-white/70 outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-200 transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none placeholder:text-slate-400 placeholder:font-normal"
                       onClick={e => e.stopPropagation()}
                     />
                     <button onClick={() => handleAdd(item)}
@@ -3162,7 +3308,7 @@ function InlineCart({ cart, lang, t, onUpdateQty, onSetQty, onRemove, onPlaceOrd
             <span className="text-xl flex-shrink-0">{c.item.emoji}</span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-xs font-bold text-slate-800">{c.item.name[lang]}</p>
-              <p className="text-[9px] text-slate-400">{c.item.unit}</p>
+              <p className="text-[10px] text-emerald-700 font-semibold">{getMarathiUnit(c.item.unit, lang)}</p>
             </div>
             <div className="flex items-center rounded-lg border border-slate-200 bg-white p-0.5">
               <button onClick={() => onUpdateQty(c.item.id, -1)} className="w-6 h-6 rounded-md flex items-center justify-center hover:bg-slate-100"><Minus size={11} /></button>

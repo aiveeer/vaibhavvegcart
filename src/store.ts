@@ -36,6 +36,7 @@ export interface OrderItem {
   quantity: number;
   price: number;
   total: number;
+  unit?: string;
   category?: 'vegetables' | 'englishVegetables' | 'fruits';
 }
 
@@ -176,22 +177,72 @@ export const products: VegetableItem[] = [
   { id:'f15', name:{mr:'मोसंबी',hi:'मौसम्बी',en:'Mosambi (Sweet Lime)'}, category:'fruits', price:85, unit:'kg', emoji:'🍈' },
 ];
 
+export const defaultProductsList: VegetableItem[] = products;
+
 // Default Admin Account (No insecure dummy demo users)
 export const defaultUsers: User[] = [
   {
     id: 'admin_primary',
     username: 'admin',
     password: 'admin123',
-    name: 'Administrator (Freshvegekart)',
+    name: 'वैभव फ्रुट & व्हेजीटेबल सप्लायर (Admin)',
     phone: '9876543210',
     email: '',
     role: 'admin',
     status: 'active',
-    hotelName: 'Freshvegekart Central Office',
-    address: 'APMC Market Yard, Pune',
+    hotelName: 'वैभव फ्रुट & व्हेजीटेबल सप्लायर',
+    address: 'तालुका मानवत जिल्हा परभणी',
     createdAt: Date.now() - 30 * 86400000
   }
 ];
+
+export interface ShopSettings {
+  name: string;
+  subtitle: string;
+  address: string;
+  phone: string;
+  phone2?: string;
+  upiId?: string;
+  qrCodeUrl?: string;
+}
+
+export const defaultShopSettings: ShopSettings = {
+  name: 'वैभव फ्रुट & व्हेजीटेबल सप्लायर',
+  subtitle: 'ताजा भाजीपाला, इंग्लिश व्हेजिटेबल्स व फळे अधिकृत पुरवठादार',
+  address: 'तालुका मानवत जिल्हा परभणी',
+  phone: '९८७६५४३२१०',
+  phone2: '९८२२००११२२',
+  upiId: 'vaibhav@upi',
+  qrCodeUrl: '',
+};
+
+export const COMMON_UNITS = [
+  { value: 'kg', label: { mr: 'किलो (kg)', hi: 'किलो (kg)', en: 'kg (Kilogram)' }, short: { mr: 'किलो', hi: 'किलो', en: 'kg' } },
+  { value: 'bunch', label: { mr: 'जुडी / जोडी (Bunch)', hi: 'जोड़ी / गुच्छा (Bunch)', en: 'Bunch (जुडी)' }, short: { mr: 'जुडी', hi: 'जोड़ी', en: 'bunch' } },
+  { value: 'piece', label: { mr: 'नग / Piece (pc)', hi: 'नग / Piece (pc)', en: 'Piece / नग' }, short: { mr: 'नग', hi: 'नग', en: 'pc' } },
+  { value: 'dozen', label: { mr: 'डझन (Dozen)', hi: 'दर्जन (Dozen)', en: 'Dozen (डझन)' }, short: { mr: 'डझन', hi: 'दर्जन', en: 'dozen' } },
+  { value: 'pack', label: { mr: 'पॅक (Pack)', hi: 'पैक (Pack)', en: 'Pack (पॅक)' }, short: { mr: 'पॅक', hi: 'पैक', en: 'pack' } },
+  { value: 'box', label: { mr: 'बॉक्स / खोका (Box)', hi: 'बॉक्स (Box)', en: 'Box' }, short: { mr: 'बॉक्स', hi: 'बॉक्स', en: 'box' } },
+  { value: 'bag', label: { mr: 'पोते / पिशवी (Bag)', hi: 'बोरी / थैली (Bag)', en: 'Bag / Sack' }, short: { mr: 'पोते', hi: 'बोरी', en: 'bag' } },
+  { value: 'gram', label: { mr: 'ग्रॅम (Gram)', hi: 'ग्राम (Gram)', en: 'Gram (gm)' }, short: { mr: 'ग्रॅम', hi: 'ग्राम', en: 'gm' } },
+];
+
+export function getMarathiUnit(unit: string, lang: Language = 'mr'): string {
+  if (!unit) return lang === 'mr' ? 'किलो' : 'kg';
+  const clean = unit.trim().toLowerCase();
+  if (clean === 'kg' || clean === 'किलो') return lang === 'mr' ? 'किलो' : lang === 'hi' ? 'किलो' : 'kg';
+  if (clean === 'bunch' || clean === 'जोडी' || clean === 'जुडी' || clean === 'जोड़ी') return lang === 'mr' ? 'जुडी' : lang === 'hi' ? 'जोड़ी' : 'bunch';
+  if (clean === 'piece' || clean === 'pc' || clean === 'नग' || clean === 'pcs') return lang === 'mr' ? 'नग' : lang === 'hi' ? 'नग' : 'pc';
+  if (clean === 'dozen' || clean === 'डझन' || clean === 'दर्जन') return lang === 'mr' ? 'डझन' : lang === 'hi' ? 'दर्जन' : 'dozen';
+  if (clean === 'pack' || clean === 'पॅक' || clean === 'पैक') return lang === 'mr' ? 'पॅक' : lang === 'hi' ? 'पैक' : 'pack';
+  if (clean === 'box' || clean === 'बॉक्स') return lang === 'mr' ? 'बॉक्स' : lang === 'hi' ? 'बॉक्स' : 'box';
+  if (clean === 'bag' || clean === 'पोते' || clean === 'बोरी') return lang === 'mr' ? 'पोते' : lang === 'hi' ? 'बोरी' : 'bag';
+  if (clean === 'gram' || clean === 'gm' || clean === 'ग्रॅम' || clean === 'ग्राम') return lang === 'mr' ? 'ग्रॅम' : lang === 'hi' ? 'ग्राम' : 'gm';
+  
+  const match = COMMON_UNITS.find(u => u.value === unit || u.short.mr === unit || u.short.hi === unit || u.short.en === unit);
+  if (match) return match.short[lang] || match.short.mr;
+  return unit;
+}
 
 let dbOnline = false;
 export function isDbOnline() { return dbOnline; }
@@ -387,6 +438,194 @@ export function subscribeUsers(onUpdate: (users: User[]) => void, isAdmin?: bool
     console.warn('subscribeUsers listener setup failed:', e);
     return () => {};
   }
+}
+
+// ═══════════════════════════════════════════
+// SHOP SETTINGS & QR CODE FIRESTORE SYNC
+// ═══════════════════════════════════════════
+export async function fetchShopSettings(): Promise<ShopSettings> {
+  try {
+    const docRef = doc(db, 'settings', 'shop_config');
+    const snap = await getDoc(docRef);
+    if (snap.exists()) {
+      const data = snap.data() as ShopSettings;
+      const merged = { ...defaultShopSettings, ...data };
+      saveShopSettingsLocal(merged);
+      return merged;
+    }
+    // Seed default if empty
+    await setDoc(docRef, defaultShopSettings);
+    saveShopSettingsLocal(defaultShopSettings);
+    return defaultShopSettings;
+  } catch (error) {
+    console.warn('⚠️ Firestore fetchShopSettings failed, using local cache:', error);
+    return getStoredShopSettingsLocal();
+  }
+}
+
+export async function saveShopSettingsDB(settings: ShopSettings): Promise<void> {
+  saveShopSettingsLocal(settings);
+  try {
+    const docRef = doc(db, 'settings', 'shop_config');
+    await setDoc(docRef, settings, { merge: true });
+    console.log('✅ Shop settings saved to Firestore');
+  } catch (error) {
+    console.warn('Firestore saveShopSettingsDB error:', error);
+  }
+}
+
+export function subscribeShopSettings(onUpdate: (settings: ShopSettings) => void) {
+  try {
+    const docRef = doc(db, 'settings', 'shop_config');
+    return onSnapshot(docRef, (docSnap) => {
+      if (docSnap.exists()) {
+        const data = docSnap.data() as ShopSettings;
+        const merged = { ...defaultShopSettings, ...data };
+        saveShopSettingsLocal(merged);
+        onUpdate(merged);
+      }
+    }, (err) => {
+      console.warn('ShopSettings snapshot error:', err);
+    });
+  } catch (e) {
+    console.warn('subscribeShopSettings failed:', e);
+    return () => {};
+  }
+}
+
+export function getStoredShopSettingsLocal(): ShopSettings {
+  const stored = localStorage.getItem('vmp_shop_settings');
+  if (stored) {
+    try {
+      const parsed = JSON.parse(stored);
+      return { ...defaultShopSettings, ...parsed };
+    } catch { /* ignore */ }
+  }
+  return defaultShopSettings;
+}
+
+export function saveShopSettingsLocal(settings: ShopSettings) {
+  localStorage.setItem('vmp_shop_settings', JSON.stringify(settings));
+}
+
+// ═══════════════════════════════════════════
+// DYNAMIC PRODUCTS & UNITS FIRESTORE SYNC
+// ═══════════════════════════════════════════
+export function getStoredProductsLocal(): VegetableItem[] {
+  const stored = localStorage.getItem('vmp_custom_products');
+  if (stored) {
+    try {
+      const parsed = JSON.parse(stored) as VegetableItem[];
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        // Merge missing default products if any
+        const existingIds = new Set(parsed.map(p => p.id));
+        const missing = products.filter(p => !existingIds.has(p.id));
+        return [...parsed, ...missing];
+      }
+    } catch { /* ignore */ }
+  }
+  return [...products];
+}
+
+export function getStoredProducts(): VegetableItem[] {
+  return getStoredProductsLocal();
+}
+
+export function saveProductsLocal(items: VegetableItem[]) {
+  localStorage.setItem('vmp_custom_products', JSON.stringify(items));
+}
+
+export async function fetchProducts(): Promise<VegetableItem[]> {
+  try {
+    const docRef = doc(db, 'settings', 'products_catalog');
+    const snap = await getDoc(docRef);
+    if (snap.exists()) {
+      const data = snap.data();
+      if (data && Array.isArray(data.items) && data.items.length > 0) {
+        const fetched = data.items as VegetableItem[];
+        const existingIds = new Set(fetched.map(p => p.id));
+        const missing = products.filter(p => !existingIds.has(p.id));
+        const combined = [...fetched, ...missing];
+        saveProductsLocal(combined);
+        return combined;
+      }
+    }
+    // Seed initial products
+    await setDoc(docRef, { items: products, updatedAt: Date.now() });
+    saveProductsLocal(products);
+    return [...products];
+  } catch (error) {
+    console.warn('⚠️ Firestore fetchProducts failed, using local cache:', error);
+    return getStoredProductsLocal();
+  }
+}
+
+export async function saveProductsDB(items: VegetableItem[]): Promise<void> {
+  saveProductsLocal(items);
+  try {
+    const docRef = doc(db, 'settings', 'products_catalog');
+    await setDoc(docRef, { items, updatedAt: Date.now() });
+    console.log('✅ Products catalog saved to Firestore (count:', items.length, ')');
+  } catch (error) {
+    console.warn('Firestore saveProductsDB error:', error);
+  }
+}
+
+export function subscribeProducts(onUpdate: (items: VegetableItem[]) => void) {
+  try {
+    const docRef = doc(db, 'settings', 'products_catalog');
+    return onSnapshot(docRef, (docSnap) => {
+      if (docSnap.exists()) {
+        const data = docSnap.data();
+        if (data && Array.isArray(data.items)) {
+          const fetched = data.items as VegetableItem[];
+          const existingIds = new Set(fetched.map(p => p.id));
+          const missing = products.filter(p => !existingIds.has(p.id));
+          const combined = [...fetched, ...missing];
+          saveProductsLocal(combined);
+          onUpdate(combined);
+        }
+      }
+    }, (err) => {
+      console.warn('Products snapshot error:', err);
+    });
+  } catch (e) {
+    console.warn('subscribeProducts failed:', e);
+    return () => {};
+  }
+}
+
+export async function updateProductUnitDB(productId: string, newUnit: string): Promise<VegetableItem[]> {
+  const current = getStoredProductsLocal();
+  const updated = current.map(item => item.id === productId ? { ...item, unit: newUnit } : item);
+  await saveProductsDB(updated);
+  return updated;
+}
+
+export async function updateProductDB(product: VegetableItem): Promise<VegetableItem[]> {
+  const current = getStoredProductsLocal();
+  const updated = current.map(item => item.id === product.id ? product : item);
+  await saveProductsDB(updated);
+  return updated;
+}
+
+export async function addProductDB(product: VegetableItem): Promise<VegetableItem[]> {
+  const current = getStoredProductsLocal();
+  const updated = [product, ...current];
+  await saveProductsDB(updated);
+  return updated;
+}
+
+export async function deleteProductDB(productId: string): Promise<VegetableItem[]> {
+  const current = getStoredProductsLocal();
+  const updated = current.filter(item => item.id !== productId);
+  await saveProductsDB(updated);
+  return updated;
+}
+
+export async function resetProductsToDefaultDB(): Promise<VegetableItem[]> {
+  await saveProductsDB([...products]);
+  return [...products];
 }
 
 // ═══════════════════════════════════════════

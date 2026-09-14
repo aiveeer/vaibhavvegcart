@@ -1,6 +1,7 @@
 {
-  "name": "Freshvegekart",
-  "description": "ताजा भाजीपाला आणि फळे ऑनलाइन घाऊक खरेदी आणि पुरवठा मंच",
+  "name": "वैभव फ्रुट & व्हेजीटेबल सप्लायर",
+  "description": "ताजा भाजीपाला आणि फळे ऑनलाइन घाऊक खरेदी आणि पुरवठा मंच - तालुका मानवत जिल्हा परभणी",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
+
