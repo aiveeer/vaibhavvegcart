@@ -26,7 +26,7 @@ import {
   getMarathiUnit,
   ShopSettings
 } from '../store';
-import { generateExcelReport } from '../export-utils';
+import { generateExcelReport, downloadElementAsPdf, printElement } from '../export-utils';
 
 export type BillFormatType = 'standard' | 'challan';
 
@@ -209,6 +209,7 @@ export default function MarathiInvoiceModal({
   const [copied, setCopied] = useState(false);
   const [qrCodeUrl, setQrCodeUrl] = useState<string>('');
   const [exportingExcel, setExportingExcel] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   useEffect(() => {
     if (customShopSettings) {
@@ -274,19 +275,51 @@ export default function MarathiInvoiceModal({
     setTimeout(() => setCopied(false), 2500);
   };
 
+  const handleDownloadPdf = async () => {
+    try {
+      setExportingPdf(true);
+      const now = new Date();
+      const day = String(now.getDate()).padStart(2, '0');
+      const month = String(now.getMonth() + 1).padStart(2, '0');
+      const year = now.getFullYear();
+      const todayDateStr = `${day}-${month}-${year}`;
+
+      const filename = format === 'challan'
+        ? `Challan-${order.id}-${todayDateStr}.pdf`
+        : `Bill-${order.id}-${todayDateStr}.pdf`;
+      await downloadElementAsPdf('printable-bill', filename);
+      if (showToast) {
+        showToast('✅ बिल PDF डाऊनलोड झाले!', 'success');
+      }
+    } catch (err) {
+      console.error('PDF download error:', err);
+      if (showToast) {
+        showToast('PDF डाऊनलोड करताना त्रुटी आली, कृपया प्रिंट पर्यायाचा वापर करा', 'error');
+      }
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
   const handlePrint = () => {
-    window.print();
+    printElement('printable-bill', format === 'challan' ? `डिलिव्हरी चालान #${order.id}` : `भाजीपाला बिल #${order.id}`);
   };
 
   const handleDownloadExcel = async () => {
     try {
       setExportingExcel(true);
+      const now = new Date();
+      const day = String(now.getDate()).padStart(2, '0');
+      const month = String(now.getMonth() + 1).padStart(2, '0');
+      const year = now.getFullYear();
+      const todayDateStr = `${day}-${month}-${year}`;
+
       if (format === 'challan') {
         // Excel for Delivery Challan (No prices/amounts, only S.No, Item, Weight/Quantity)
         const titleRows: (string | number)[][] = [
           [`${shopSettings.name} - डिलिव्हरी चालान (Delivery Challan)`],
           [`पत्ता: ${shopSettings.address} | संपर्क: ${shopSettings.phone}`],
-          [`चालान क्र.: #CH-${order.id} | दिनांक: ${dateFormatted}`],
+          [`चालान क्र.: #CH-${order.id} | ऑर्डर दिनांक: ${dateFormatted} | डाऊनलोड दिनांक: ${day}/${month}/${year}`],
           [`ग्राहक नाव: ${customerName} | संपर्क: ${phone}`],
           [],
         ];
@@ -312,7 +345,7 @@ export default function MarathiInvoiceModal({
             ['एकूण वजन/प्रमाण (Total Qty):', totalQty]
           ],
           columnWidths: [10, 35, 18, 12],
-          fileName: `Challan-${order.id}.xlsx`,
+          fileName: `Challan-${order.id}-${todayDateStr}.xlsx`,
         });
       } else {
         // Excel for Main Invoice Bill (Includes items, rates, totals, and pending status)
@@ -320,7 +353,7 @@ export default function MarathiInvoiceModal({
           [`${shopSettings.name} - भाजीपाला बिल (Invoice)`],
           [`${shopSettings.subtitle || 'ताजा भाजीपाला, इंग्लिश व्हेजिटेबल्स व फळे पुरवठादार'}`],
           [`पत्ता: ${shopSettings.address} | संपर्क: ${shopSettings.phone}`],
-          [`बिल क्र.: #${order.id} | दिनांक: ${dateFormatted}`],
+          [`बिल क्र.: #${order.id} | ऑर्डर दिनांक: ${dateFormatted} | डाऊनलोड दिनांक: ${day}/${month}/${year}`],
           [`ग्राहक: ${customerName} ${hotelName ? `(${hotelName})` : ''} | मोबाईल: ${phone}`],
           [`पेमेंट स्थिती: ${isCurrentPaid ? 'जमा (PAID)' : 'बाकी (UNPAID)'}`],
           [],
@@ -358,7 +391,7 @@ export default function MarathiInvoiceModal({
           dataRows,
           summaryFooter,
           columnWidths: [10, 30, 20, 14, 10, 14, 16],
-          fileName: `Bill-${order.id}.xlsx`,
+          fileName: `Bill-${order.id}-${todayDateStr}.xlsx`,
         });
       }
       if (showToast) {
@@ -397,6 +430,41 @@ export default function MarathiInvoiceModal({
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
+              {/* PDF Download Button */}
+              <button
+                type="button"
+                onClick={handleDownloadPdf}
+                disabled={exportingPdf}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:bg-rose-400 text-white text-xs font-bold shadow transition-all active:scale-95"
+                title="बिल PDF फाईल डाऊनलोड करा"
+              >
+                <Download size={14} className={exportingPdf ? 'animate-bounce' : ''} />
+                <span>{exportingPdf ? 'PDF तयार होत आहे...' : 'PDF डाऊनलोड'}</span>
+              </button>
+
+              {/* Excel Download Button */}
+              <button
+                type="button"
+                onClick={handleDownloadExcel}
+                disabled={exportingExcel}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-green-700 hover:bg-green-600 disabled:bg-green-500 text-white text-xs font-bold shadow transition-all active:scale-95"
+                title="Excel फाईल डाऊनलोड करा"
+              >
+                <Download size={13} />
+                <span>{exportingExcel ? 'Excel तयार होत आहे...' : 'Excel'}</span>
+              </button>
+
+              {/* Print Button */}
+              <button
+                type="button"
+                onClick={handlePrint}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black shadow-lg shadow-emerald-500/20 transition-all active:scale-95"
+                title="बिल प्रिंट करा"
+              >
+                <Printer size={14} />
+                <span>प्रिंट</span>
+              </button>
+
               {/* WhatsApp Share */}
               <a
                 href={waUrl}
@@ -410,18 +478,6 @@ export default function MarathiInvoiceModal({
                 <span className="sm:hidden">WhatsApp</span>
               </a>
 
-              {/* Excel Download Button */}
-              <button
-                type="button"
-                onClick={handleDownloadExcel}
-                disabled={exportingExcel}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-green-700 hover:bg-green-600 text-white text-xs font-bold shadow transition-all active:scale-95"
-                title="Excel फाईल डाऊनलोड करा"
-              >
-                <Download size={13} />
-                <span>{exportingExcel ? 'डाऊनलोड...' : 'Excel'}</span>
-              </button>
-
               {/* Copy Button */}
               <button
                 type="button"
@@ -431,17 +487,6 @@ export default function MarathiInvoiceModal({
               >
                 {copied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
                 <span>{copied ? 'कॉपी झाले' : 'कॉपी'}</span>
-              </button>
-
-              {/* Print Button */}
-              <button
-                type="button"
-                onClick={handlePrint}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black shadow-lg shadow-emerald-500/20 transition-all active:scale-95"
-                title="बिल प्रिंट करा"
-              >
-                <Printer size={14} />
-                <span>प्रिंट / PDF</span>
               </button>
 
               {/* Close Button */}
@@ -505,129 +550,105 @@ export default function MarathiInvoiceModal({
         {/* Printable Bill Area */}
         <div
           id="printable-bill"
-          className="p-4 sm:p-6 md:p-8 overflow-y-auto print:p-0 print:m-0 bg-white flex-1"
+          className="p-3 sm:p-5 md:p-6 overflow-y-auto print:p-0 print:m-0 bg-white flex-1 text-slate-950 font-sans"
         >
           {/* ========================================================================= */}
           {/* FORMAT 1: मुख्य A4 इनव्हॉइस (Standard A4 Invoice with Pending Details) */}
           {/* ========================================================================= */}
           {format === 'standard' && (
-            <div className="max-w-3xl mx-auto">
-              {/* Header: Company & Supplier Details */}
-              <div className="border-b-2 border-slate-900 pb-5 mb-5">
-                <div className="flex items-start justify-between flex-wrap gap-4">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-3xl">🥬</span>
-                      <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                        {shopSettings.name}
-                      </h1>
-                      <span className="px-2.5 py-0.5 rounded-md bg-emerald-100 border border-emerald-300 text-emerald-900 text-[10px] font-extrabold uppercase tracking-wider">
-                        भाजीपाला व फळे
-                      </span>
-                    </div>
-                    <p className="text-xs sm:text-sm font-bold text-emerald-800">
-                      {shopSettings.subtitle || 'ताजा भाजीपाला, इंग्लिश व्हेजिटेबल्स व फळे अधिकृत पुरवठादार'}
-                    </p>
-                    <p className="text-xs text-slate-700 font-medium max-w-md flex items-center gap-1.5">
-                      <MapPin size={13} className="text-emerald-700 flex-shrink-0" />
-                      <span><strong>पत्ता:</strong> {shopSettings.address}</span>
-                    </p>
-                    <p className="text-xs text-slate-700 font-semibold flex items-center gap-3">
-                      <span>📞 <strong>संपर्क:</strong> {shopSettings.phone} {shopSettings.phone2 ? `/ ${shopSettings.phone2}` : ''}</span>
-                    </p>
-                  </div>
-
-                  <div className="text-left sm:text-right border-l-2 sm:border-l-0 pl-3 sm:pl-0 border-emerald-500">
-                    <div className="inline-block px-3 py-1 rounded-lg bg-emerald-700 text-white text-xs font-black tracking-wider uppercase mb-2">
-                      भाजीपाला बिल / INVOICE
-                    </div>
-                    <p className="text-xs text-slate-500">बिल क्रमांक (Bill No):</p>
-                    <p className="text-base sm:text-lg font-black font-mono text-emerald-700">#{order.id}</p>
-                    <p className="text-xs text-slate-500 mt-1">दिनांक (Date):</p>
-                    <p className="text-xs font-bold text-slate-800">{dateFormatted}</p>
-                    <div className="mt-2">
-                      {isCurrentPaid ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-800 text-[11px] font-black">
-                          ✓ रक्कम जमा (PAID)
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100 border border-rose-300 text-rose-800 text-[11px] font-black">
-                          ⏳ बाकी (UNPAID)
-                        </span>
-                      )}
-                    </div>
-                  </div>
+            <div className="max-w-3xl mx-auto border-2 border-slate-900 p-4 sm:p-6 rounded-lg bg-white shadow-sm print:border-2 print:border-black">
+              
+              {/* Main Shop Title Banner */}
+              <div className="border-b-2 border-slate-900 pb-3 mb-3 text-center">
+                <div className="flex items-center justify-center gap-2 mb-1">
+                  <span className="text-2xl sm:text-3xl">🥬</span>
+                  <h1 className="text-xl sm:text-3xl font-black text-emerald-900 tracking-tight">
+                    {shopSettings.name}
+                  </h1>
+                </div>
+                <p className="text-xs sm:text-sm font-extrabold text-emerald-800 tracking-wide">
+                  {shopSettings.subtitle || 'सर्व प्रकारचे ताजे भाजीपाला, फळे, इंग्लिश व्हेजिटेबल्सचे होलसेल व्यापारी व अधिकृत पुरवठादार'}
+                </p>
+                <div className="flex items-center justify-center flex-wrap gap-x-4 gap-y-1 text-xs text-slate-700 font-semibold mt-1">
+                  <span>📍 <strong>पत्ता:</strong> {shopSettings.address || 'जुना मोंढा / भाजी मार्केट, मानवत, जि. परभणी - ४३१५०५'}</span>
+                  <span>📞 <strong>मोबाईल:</strong> {shopSettings.phone || '९८२२८५१४१०'} {shopSettings.phone2 ? `/ ${shopSettings.phone2}` : '/ ९४२२८७७५४३'}</span>
                 </div>
               </div>
 
-              {/* Bill To & QR Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-slate-50 border border-slate-200 mb-6 text-xs">
-                {/* Customer Details */}
-                <div className="space-y-1.5">
-                  <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">
-                    बिल कोणास (Billed To):
-                  </p>
-                  <p className="text-slate-900 text-sm font-extrabold">
-                    👤 ग्राहक नाव: <span className="text-slate-950 font-black">{customerName}</span>
+              {/* Bill Type & Details Ribbon */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border border-slate-800 rounded-lg p-3 bg-slate-50 mb-3 text-xs">
+                {/* Left: Customer / Hotel Info */}
+                <div className="space-y-1">
+                  <div className="text-[10px] font-black text-emerald-900 uppercase tracking-wider border-b border-slate-300 pb-0.5">
+                    बिल कोणास (BILLED TO / CUSTOMER DETAILS):
+                  </div>
+                  <p className="text-sm font-black text-slate-950">
+                    👤 श्री. {customerName}
                   </p>
                   {hotelName && (
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-800">
-                      <Building2 size={14} className="text-emerald-600 flex-shrink-0" />
-                      <span>हॉटेल / फर्म: {hotelName}</span>
-                    </div>
+                    <p className="text-xs font-bold text-emerald-800 flex items-center gap-1">
+                      🏨 हॉटेल / मेस / फर्म: <span className="font-extrabold">{hotelName}</span>
+                    </p>
                   )}
-                  <p className="text-slate-700 flex items-center gap-1.5">
-                    <Phone size={13} className="text-slate-400" />
-                    <span>मोबाईल: <span className="font-semibold text-slate-900">{phone}</span></span>
+                  <p className="text-slate-800">
+                    📞 मोबाईल: <span className="font-bold font-mono text-slate-950">{phone}</span>
                   </p>
-                  <p className="text-slate-600 flex items-start gap-1.5">
-                    <MapPin size={13} className="text-slate-400 mt-0.5 flex-shrink-0" />
-                    <span>पत्ता: {address}</span>
+                  <p className="text-slate-700">
+                    📍 पत्ता: <span className="font-medium">{address}</span>
                   </p>
                 </div>
 
-                {/* QR Code section */}
-                <div className="sm:border-l sm:border-slate-200 sm:pl-4 flex items-center justify-between gap-3">
-                  <div className="space-y-1">
-                    <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider flex items-center gap-1">
-                      <QrCode size={12} className="text-emerald-600" />
-                      <span>डिजिटल पेमेंट (UPI Payment):</span>
-                    </p>
-                    <p className="text-slate-700 font-medium">गुगल पे / फोनपे / पेटीएम द्वारे स्कॅन करून पेमेंट करू शकता.</p>
-                    {shopSettings.upiId && (
-                      <p className="text-slate-600 pt-0.5">UPI ID: <span className="font-mono font-bold text-emerald-800">{shopSettings.upiId}</span></p>
+                {/* Right: Bill Info & Status */}
+                <div className="space-y-1 sm:border-l sm:border-slate-300 sm:pl-3">
+                  <div className="text-[10px] font-black text-emerald-900 uppercase tracking-wider border-b border-slate-300 pb-0.5 flex justify-between items-center">
+                    <span>बिल माहिती (INVOICE DETAILS):</span>
+                    <span className="font-bold px-2 py-0.2 bg-emerald-800 text-white rounded text-[10px]">
+                      भाजीपाला बिल
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-600 font-semibold">बिल क्रमांक (Bill No):</span>
+                    <span className="font-black font-mono text-sm text-emerald-900">#{order.id}</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-600 font-semibold">तारीख (Date):</span>
+                    <span className="font-bold text-slate-900">{dateFormatted}</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-600 font-semibold">वेळ (Time):</span>
+                    <span className="font-bold font-mono text-slate-800">
+                      {new Date(order.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center pt-0.5">
+                    <span className="text-slate-600 font-semibold">पेमेंट स्थिती:</span>
+                    {isCurrentPaid ? (
+                      <span className="px-2 py-0.5 rounded bg-emerald-100 border border-emerald-400 text-emerald-900 text-[11px] font-black">
+                        ✓ रक्कम जमा (PAID)
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded bg-rose-100 border border-rose-400 text-rose-900 text-[11px] font-black">
+                        ⏳ बाकी (UNPAID)
+                      </span>
                     )}
                   </div>
-
-                  {showQRCode && qrCodeUrl && (
-                    <div className="text-center flex-shrink-0">
-                      <img
-                        src={qrCodeUrl}
-                        alt="Payment QR Code"
-                        className="w-20 h-20 rounded-lg border border-slate-300 p-0.5 bg-white shadow-sm mx-auto object-contain"
-                      />
-                      <span className="text-[9px] font-extrabold text-emerald-800 block mt-0.5">
-                        स्कॅन करून भरा
-                      </span>
-                    </div>
-                  )}
                 </div>
               </div>
 
-              {/* Items Table */}
-              <div className="rounded-xl border border-slate-300 overflow-hidden mb-5">
+              {/* Main Items Table */}
+              <div className="border border-slate-800 rounded-lg overflow-hidden mb-3">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-slate-100 text-slate-800 font-bold border-b border-slate-300">
-                      <th className="py-2.5 px-3 text-center w-12 border-r border-slate-200">अ.क्र.</th>
-                      <th className="py-2.5 px-3 border-r border-slate-200">भाजीपाला / मालाचे नाव (Description)</th>
-                      <th className="py-2.5 px-3 text-center border-r border-slate-200">वर्गवारी</th>
-                      <th className="py-2.5 px-3 text-right border-r border-slate-200">प्रमाण (Qty)</th>
-                      <th className="py-2.5 px-3 text-right border-r border-slate-200">दर ₹ (Rate)</th>
-                      <th className="py-2.5 px-3 text-right">एकूण रक्कम ₹ (Amount)</th>
+                    <tr className="bg-emerald-800 text-white font-bold border-b border-slate-800 text-[11px]">
+                      <th className="py-2 px-2.5 text-center w-10 border-r border-emerald-700">अ.क्र.</th>
+                      <th className="py-2 px-3 border-r border-emerald-700">भाजीपाला / मालाचे नाव (Description)</th>
+                      <th className="py-2 px-2.5 text-center border-r border-emerald-700 w-24">वर्गवारी</th>
+                      <th className="py-2 px-3 text-right border-r border-emerald-700 w-24">प्रमाण (Qty)</th>
+                      <th className="py-2 px-3 text-right border-r border-emerald-700 w-20">दर ₹</th>
+                      <th className="py-2 px-3 text-right w-24">रक्कम ₹</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200">
+                  <tbody className="divide-y divide-slate-300">
                     {order.items.map((item, idx) => {
                       const p = productsCatalog.find(x => x.id === item.itemId);
                       const unit = item.unit || p?.unit || 'kg';
@@ -636,110 +657,134 @@ export default function MarathiInvoiceModal({
                       const catText = cat === 'vegetables' ? 'भाजीपाला' : cat === 'englishVegetables' ? 'इंग्लिश व्हेजिटेबल' : 'फळे';
 
                       return (
-                        <tr key={idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'}>
-                          <td className="py-2 px-3 text-center font-mono text-slate-500 border-r border-slate-200">
+                        <tr key={idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
+                          <td className="py-1.5 px-2.5 text-center font-mono text-slate-700 font-bold border-r border-slate-300">
                             {idx + 1}
                           </td>
-                          <td className="py-2 px-3 font-semibold text-slate-900 border-r border-slate-200">
+                          <td className="py-1.5 px-3 font-bold text-slate-950 border-r border-slate-300">
                             <span className="mr-1.5">{p?.emoji || '🥬'}</span>
                             <span>{item.name?.mr || item.name?.en}</span>
                             {item.name?.en && item.name?.mr && (
-                              <span className="text-[10px] text-slate-400 font-normal ml-1.5">
+                              <span className="text-[10px] text-slate-500 font-normal ml-1.5">
                                 ({item.name.en})
                               </span>
                             )}
                           </td>
-                          <td className="py-2 px-3 text-center text-slate-500 text-[11px] border-r border-slate-200">
+                          <td className="py-1.5 px-2.5 text-center text-slate-600 text-[11px] font-medium border-r border-slate-300">
                             {catText}
                           </td>
-                          <td className="py-2 px-3 text-right font-medium text-slate-800 border-r border-slate-200">
+                          <td className="py-1.5 px-3 text-right font-bold text-slate-900 border-r border-slate-300">
                             {item.quantity} {mrUnit}
                           </td>
-                          <td className="py-2 px-3 text-right font-mono text-slate-700 border-r border-slate-200">
+                          <td className="py-1.5 px-3 text-right font-mono text-slate-800 border-r border-slate-300 font-semibold">
                             ₹{item.price}
                           </td>
-                          <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
+                          <td className="py-1.5 px-3 text-right font-mono font-black text-slate-950">
                             ₹{item.total.toLocaleString('en-IN')}
                           </td>
                         </tr>
                       );
                     })}
                   </tbody>
+                  {/* Table Total Summary Row */}
+                  <tfoot>
+                    <tr className="bg-slate-100 border-t-2 border-slate-800 font-black text-slate-900">
+                      <td colSpan={3} className="py-2 px-3 text-left border-r border-slate-300">
+                        एकूण माल प्रकार: <span className="text-emerald-900">{order.items.length} आयटम्स</span>
+                      </td>
+                      <td className="py-2 px-3 text-right border-r border-slate-300">
+                        {order.items.reduce((sum, i) => sum + i.quantity, 0)} नग/कि.
+                      </td>
+                      <td className="py-2 px-3 text-right border-r border-slate-300 text-[11px]">
+                        चालू बिल:
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono font-black text-sm text-emerald-900">
+                        ₹{currentBillAmount.toLocaleString('en-IN')}
+                      </td>
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
 
-              {/* Outstanding / Pending Balance Summary Card */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 mb-5 text-xs">
-                <div className="p-2.5 rounded-xl bg-white border border-slate-200 shadow-sm">
-                  <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">चालू बिल रक्कम</p>
-                  <p className="text-base font-extrabold text-slate-900 mt-0.5">₹{currentBillAmount.toLocaleString('en-IN')}</p>
-                  <span className={`inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded ${isCurrentPaid ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
-                    {isCurrentPaid ? '✓ जमा (PAID)' : '⏳ बाकी (UNPAID)'}
-                  </span>
+              {/* Financial Calculation & Ledger (ताळेबंद व हिशोब सारांश) */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-3 rounded-lg bg-emerald-50/70 border border-emerald-300 mb-3 text-xs">
+                <div className="p-2 rounded bg-white border border-slate-300">
+                  <p className="text-[10px] font-bold text-slate-600 uppercase">१. चालू बिल रक्कम (Current Bill)</p>
+                  <p className="text-base font-black text-slate-950 mt-0.5">₹{currentBillAmount.toLocaleString('en-IN')}</p>
+                  <p className="text-[10px] font-bold text-emerald-800 mt-0.5">
+                    {isCurrentPaid ? '✓ भरणा जमा' : '⏳ चालू बाकी'}
+                  </p>
                 </div>
 
-                <div className="p-2.5 rounded-xl bg-white border border-slate-200 shadow-sm">
-                  <p className="text-[10px] font-bold text-amber-700 uppercase tracking-wider flex items-center gap-1">
-                    <AlertCircle size={12} className="text-amber-600" /> मागील जुनी बाकी (Pending)
+                <div className="p-2 rounded bg-white border border-slate-300">
+                  <p className="text-[10px] font-bold text-amber-800 uppercase flex items-center gap-1">
+                    <AlertCircle size={12} className="text-amber-600" /> २. मागील जुनी बाकी (Previous Due)
                   </p>
-                  <p className="text-base font-extrabold text-amber-900 mt-0.5">
+                  <p className="text-base font-black text-amber-950 mt-0.5">
                     ₹{previousPendingAmount.toLocaleString('en-IN')}
                   </p>
-                  <p className="text-[10px] text-slate-500 mt-1">
-                    {previousPendingAmount > 0 ? `${prevUnpaidOrders.length} जुनी बिले बाकी` : 'मागील बाकी नाही ✓'}
+                  <p className="text-[10px] text-slate-500 mt-0.5">
+                    {previousPendingAmount > 0 ? `${prevUnpaidOrders.length} जुनी बिले बाकी` : 'मागील बाकी निरंक (Nil)'}
                   </p>
                 </div>
 
-                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-300 shadow-sm">
-                  <p className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1">
-                    <CheckCircle2 size={12} className="text-emerald-700" /> एकूण देय बाकी रक्कम
+                <div className="p-2 rounded bg-emerald-800 text-white border border-emerald-900 shadow-sm">
+                  <p className="text-[10px] font-bold text-emerald-100 uppercase flex items-center gap-1">
+                    <CheckCircle2 size={12} className="text-emerald-300" /> ३. एकूण देय बाकी (Total Outstanding)
                   </p>
-                  <p className="text-lg font-black text-emerald-950 mt-0.5">
+                  <p className="text-lg font-black text-white mt-0.5">
                     ₹{totalOutstandingDue.toLocaleString('en-IN')}
                   </p>
-                  <p className="text-[10px] text-emerald-800 font-semibold mt-1">
-                    {totalOutstandingDue === 0 ? 'पूर्ण रक्कम जमा झाली आहे' : 'देय बाकी रक्कम'}
+                  <p className="text-[10px] text-emerald-200 font-semibold mt-0.5">
+                    {totalOutstandingDue === 0 ? 'खाते पूर्ण जमा आहे ✓' : 'अंतिम देय येणेबाकी रक्कम'}
                   </p>
                 </div>
               </div>
 
-              {/* Total & Summary Block */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center p-4 rounded-2xl bg-emerald-50/80 border border-emerald-200 mb-6">
-                <div className="space-y-1.5 text-xs text-slate-700">
-                  <p>📦 एकूण माल प्रकार (Total Items): <span className="font-bold text-slate-900">{order.items.length}</span></p>
-                  <p>⚖️ एकूण वजन/नग (Total Quantity): <span className="font-bold text-slate-900">{order.items.reduce((sum, i) => sum + i.quantity, 0)}</span></p>
-                  <p className="text-emerald-950 font-semibold pt-1">
-                    📝 अक्षरी: <span className="font-bold">{numberToMarathiWords(order.totalAmount)}</span>
+              {/* Amount in Words & QR Code Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center border border-slate-300 rounded-lg p-3 bg-white mb-3 text-xs">
+                <div className="sm:col-span-2 space-y-1.5">
+                  <p className="text-slate-900 font-bold">
+                    📝 अक्षरी रक्कम: <span className="font-extrabold text-emerald-900">{numberToMarathiWords(order.totalAmount)}</span>
+                  </p>
+                  <p className="text-[11px] text-slate-600 font-medium">
+                    🙏 आपल्या सहकार्याबद्दल व विश्वासाबद्दल मनःपूर्वक धन्यवाद!
                   </p>
                 </div>
 
-                <div className="text-left sm:text-right border-t sm:border-t-0 pt-2 sm:pt-0">
-                  <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                    चालू बिल एकूण (Current Total)
-                  </p>
-                  <p className="text-2xl sm:text-3xl font-black text-emerald-800 tracking-tight">
-                    ₹{order.totalAmount.toLocaleString('en-IN')}
-                  </p>
+                {/* QR Code / Payment Box */}
+                {showQRCode && qrCodeUrl && (
+                  <div className="sm:border-l sm:border-slate-300 sm:pl-3 text-center flex flex-col items-center justify-center">
+                    <p className="text-[10px] font-black text-emerald-900 uppercase mb-1">
+                      📱 UPI ने पेमेंट करा
+                    </p>
+                    <img
+                      src={qrCodeUrl}
+                      alt="Payment QR Code"
+                      className="w-20 h-20 rounded border border-slate-400 p-0.5 bg-white shadow-sm"
+                    />
+                    <p className="text-[9px] font-bold text-slate-700 mt-1 font-mono">
+                      {shopSettings.upiId || 'vaibhav@upi'}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Signatures & Stamp Section */}
+              <div className="border-t-2 border-slate-900 pt-4 flex items-end justify-between text-xs text-slate-800">
+                <div className="text-center w-40">
+                  <div className="h-10 border-b border-dashed border-slate-400 mb-1" />
+                  <p className="font-bold text-slate-900">ग्राहकाची सही</p>
+                  <p className="text-[10px] text-slate-500">(Customer's Signature)</p>
+                </div>
+
+                <div className="text-center w-52">
+                  <div className="h-10 border-b border-dashed border-slate-400 mb-1" />
+                  <p className="font-extrabold text-emerald-900">{shopSettings.name}</p>
+                  <p className="text-[10px] text-slate-600 font-bold">अधिकृत स्वाक्षरी / प्रोप्रायटर</p>
                 </div>
               </div>
 
-              {/* Simplified Footer */}
-              <div className="border-t border-slate-300 pt-4 flex items-end justify-between text-xs text-slate-600">
-                <div className="space-y-1 max-w-sm">
-                  <p className="font-bold text-emerald-800 text-sm">
-                    🙏 आपल्या विश्वासाबद्दल व सहकार्याबद्दल मनःपूर्वक धन्यवाद!
-                  </p>
-                  <p className="text-slate-500 text-[11px]">
-                    {shopSettings.name} — {shopSettings.address}
-                  </p>
-                </div>
-
-                <div className="text-center">
-                  <div className="h-10 border-b border-dashed border-slate-400 mb-1 w-44 mx-auto" />
-                  <p className="font-bold text-slate-900">{shopSettings.name}</p>
-                  <p className="text-[10px] text-slate-400">अधिकृत स्वाक्षरी / शिक्का</p>
-                </div>
-              </div>
             </div>
           )}
 
@@ -749,112 +794,117 @@ export default function MarathiInvoiceModal({
           {/* and Weight/Quantity (वजन/प्रमाण). NO Prices/Rates, NO Driver, NO Hotel, NO Vehicle! */}
           {/* ========================================================================= */}
           {format === 'challan' && (
-            <div className="max-w-3xl mx-auto">
+            <div className="max-w-3xl mx-auto border-2 border-slate-900 p-4 sm:p-6 rounded-lg bg-white shadow-sm print:border-2 print:border-black">
+              
               {/* Challan Header Banner */}
-              <div className="border-b-2 border-emerald-700 pb-4 mb-4">
+              <div className="border-b-2 border-slate-900 pb-3 mb-3">
                 <div className="flex justify-between items-start flex-wrap gap-2">
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="text-2xl">🚚</span>
-                      <h1 className="text-2xl font-black text-slate-900">{shopSettings.name}</h1>
+                      <h1 className="text-2xl font-black text-emerald-900">{shopSettings.name}</h1>
                     </div>
                     <p className="text-xs font-bold text-emerald-800">
-                      भाजीपाला व फळे डिलिव्हरी चालान
+                      भाजीपाला व फळे डिलिव्हरी चालान (Delivery Challan)
                     </p>
-                    <p className="text-[11px] text-slate-500">{shopSettings.address} | संपर्क: {shopSettings.phone}</p>
+                    <p className="text-[11px] text-slate-600 font-medium">
+                      📍 {shopSettings.address} | 📞 संपर्क: {shopSettings.phone}
+                    </p>
                   </div>
 
                   <div className="text-right">
-                    <span className="inline-block px-3 py-1 rounded-lg bg-emerald-700 text-white text-xs font-black uppercase tracking-wider">
-                      डिलिव्हरी चालान / DELIVERY CHALLAN
+                    <span className="inline-block px-3 py-1 rounded bg-slate-900 text-white text-xs font-black uppercase tracking-wider">
+                      डिलिव्हरी चालान
                     </span>
-                    <p className="text-xs font-mono font-bold mt-1 text-slate-800">चालान क्र.: #CH-{order.id}</p>
-                    <p className="text-xs text-slate-600">दिनांक: {dateFormatted}</p>
+                    <p className="text-xs font-mono font-bold mt-1 text-slate-900">चालान क्र.: #CH-{order.id}</p>
+                    <p className="text-xs text-slate-700 font-semibold">दिनांक: {dateFormatted}</p>
                   </div>
                 </div>
               </div>
 
               {/* Customer Info (Clean: No Hotel Name, No Driver Name, No Vehicle No) */}
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 mb-5 text-xs flex justify-between items-center flex-wrap gap-2">
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-300 mb-3 text-xs flex justify-between items-center flex-wrap gap-2">
                 <div>
-                  <p className="text-[10px] text-slate-400 font-bold uppercase">ग्राहक तपशील (Customer Info):</p>
-                  <p className="text-sm font-black text-slate-900 mt-0.5">👤 {customerName}</p>
+                  <p className="text-[10px] text-slate-500 font-bold uppercase">ग्राहक नाव (Customer Name):</p>
+                  <p className="text-sm font-black text-slate-950 mt-0.5">👤 {customerName}</p>
                 </div>
                 <div className="text-right">
-                  <p className="text-[10px] text-slate-400 font-bold uppercase">संपर्क मोबाईल:</p>
-                  <p className="font-bold text-slate-800 mt-0.5">📞 {phone}</p>
+                  <p className="text-[10px] text-slate-500 font-bold uppercase">संपर्क मोबाईल:</p>
+                  <p className="font-bold text-slate-900 mt-0.5 font-mono">📞 {phone}</p>
                 </div>
               </div>
 
               {/* Challan Goods Table: EXACTLY S.No, Item Description, and Weight/Quantity */}
-              <div className="rounded-xl border border-slate-300 overflow-hidden mb-5 text-xs">
+              <div className="border border-slate-800 rounded-lg overflow-hidden mb-3 text-xs">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-slate-100 text-slate-800 font-bold border-b border-slate-300">
-                      <th className="py-2.5 px-3 text-center w-14 border-r border-slate-200">अ.क्र.</th>
-                      <th className="py-2.5 px-4 border-r border-slate-200">भाजीपाला / मालाचा तपशील (Item Description)</th>
-                      <th className="py-2.5 px-4 text-right border-r border-slate-200 w-36">वजन / प्रमाण (Weight / Qty)</th>
-                      <th className="py-2.5 px-3 text-center w-20">पोच (✓)</th>
+                    <tr className="bg-slate-900 text-white font-bold border-b border-slate-800 text-[11px]">
+                      <th className="py-2 px-3 text-center w-12 border-r border-slate-700">अ.क्र.</th>
+                      <th className="py-2 px-4 border-r border-slate-700">भाजीपाला / मालाचा तपशील (Item Description)</th>
+                      <th className="py-2 px-4 text-right border-r border-slate-700 w-36">वजन / प्रमाण (Weight / Qty)</th>
+                      <th className="py-2 px-3 text-center w-20">पोच (✓)</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200">
+                  <tbody className="divide-y divide-slate-300">
                     {order.items.map((item, idx) => {
                       const p = productsCatalog.find(x => x.id === item.itemId);
                       const unit = item.unit || p?.unit || 'kg';
                       const mrUnit = getMarathiUnit(unit, 'mr');
                       return (
-                        <tr key={idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/50'}>
-                          <td className="py-2.5 px-3 text-center font-mono text-slate-500 border-r border-slate-200">
+                        <tr key={idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
+                          <td className="py-2 px-3 text-center font-mono text-slate-700 font-bold border-r border-slate-300">
                             {idx + 1}
                           </td>
-                          <td className="py-2.5 px-4 font-semibold text-slate-900 border-r border-slate-200">
+                          <td className="py-2 px-4 font-bold text-slate-950 border-r border-slate-300">
                             <span className="mr-2">{p?.emoji || '🥬'}</span>
                             <span className="text-sm">{item.name?.mr || item.name?.en}</span>
                             {item.name?.en && item.name?.mr && (
-                              <span className="text-[10px] text-slate-400 font-normal ml-2">
+                              <span className="text-[10px] text-slate-500 font-normal ml-2">
                                 ({item.name.en})
                               </span>
                             )}
                           </td>
-                          <td className="py-2.5 px-4 text-right font-bold text-slate-900 text-sm border-r border-slate-200">
+                          <td className="py-2 px-4 text-right font-black text-slate-950 text-sm border-r border-slate-300">
                             {item.quantity} {mrUnit}
                           </td>
-                          <td className="py-2.5 px-3 text-center text-slate-300 font-mono">
+                          <td className="py-2 px-3 text-center text-slate-400 font-mono">
                             [ &nbsp; ]
                           </td>
                         </tr>
                       );
                     })}
                   </tbody>
+                  <tfoot>
+                    <tr className="bg-slate-100 border-t-2 border-slate-800 font-black text-slate-900">
+                      <td colSpan={2} className="py-2 px-4 text-left border-r border-slate-300">
+                        एकूण माल प्रकार: <span className="text-emerald-900">{order.items.length} आयटम्स</span>
+                      </td>
+                      <td className="py-2 px-4 text-right border-r border-slate-300 text-sm">
+                        एकूण प्रमाण: {order.items.reduce((s, i) => s + i.quantity, 0)} नग/कि.
+                      </td>
+                      <td className="py-2 px-3 text-center text-[10px]">
+                        ✓
+                      </td>
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
 
-              {/* Challan Summary (NO amounts or prices) */}
-              <div className="flex justify-between items-center p-3.5 rounded-xl bg-slate-100 border border-slate-300 mb-6 text-xs">
-                <div>
-                  <p className="font-bold text-slate-800">एकूण मालाचे प्रकार: {order.items.length} प्रकार</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm font-extrabold text-slate-900">
-                    एकूण प्रमाण: {order.items.reduce((s, i) => s + i.quantity, 0)}
-                  </p>
-                </div>
-              </div>
-
               {/* Signatures for Confirmation */}
-              <div className="grid grid-cols-2 gap-8 border-t border-slate-300 pt-6 text-xs">
+              <div className="grid grid-cols-2 gap-8 border-t-2 border-slate-900 pt-5 text-xs">
                 <div className="text-center">
-                  <div className="h-12 border-b border-dashed border-slate-400 mb-1 max-w-[200px] mx-auto" />
-                  <p className="font-bold text-slate-900">{shopSettings.name}</p>
-                  <p className="text-[10px] text-slate-500">माल रवाना करणारा (Dispatched By)</p>
+                  <div className="h-10 border-b border-dashed border-slate-400 mb-1 max-w-[200px] mx-auto" />
+                  <p className="font-extrabold text-slate-900">{shopSettings.name}</p>
+                  <p className="text-[10px] text-slate-600">माल रवाना करणारा (Dispatched By)</p>
                 </div>
 
                 <div className="text-center">
-                  <div className="h-12 border-b border-dashed border-slate-400 mb-1 max-w-[200px] mx-auto" />
-                  <p className="font-bold text-slate-900">ग्राहक स्वाक्षरी / शिक्का</p>
-                  <p className="text-[10px] text-slate-500">माल सुस्थितीत मिळाला (Receiver's Signature)</p>
+                  <div className="h-10 border-b border-dashed border-slate-400 mb-1 max-w-[200px] mx-auto" />
+                  <p className="font-extrabold text-slate-900">ग्राहक स्वाक्षरी / शिक्का</p>
+                  <p className="text-[10px] text-slate-600 font-bold">माल सुस्थितीत मिळाला (Receiver's Signature)</p>
                 </div>
               </div>
+
             </div>
           )}
         </div>
@@ -871,12 +921,29 @@ export default function MarathiInvoiceModal({
           <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
+              onClick={handleDownloadPdf}
+              disabled={exportingPdf}
+              className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:bg-rose-400 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm active:scale-95"
+            >
+              <Download size={14} className={exportingPdf ? 'animate-bounce' : ''} />
+              <span>{exportingPdf ? 'PDF तयार होत आहे...' : 'PDF डाऊनलोड'}</span>
+            </button>
+            <button
+              type="button"
               onClick={handleDownloadExcel}
               disabled={exportingExcel}
-              className="px-3.5 py-2 rounded-xl bg-green-700 hover:bg-green-600 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm active:scale-95"
+              className="px-3.5 py-2 rounded-xl bg-green-700 hover:bg-green-600 disabled:bg-green-500 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm active:scale-95"
             >
               <Download size={14} />
-              <span>Excel डाऊनलोड</span>
+              <span>{exportingExcel ? 'Excel तयार होत आहे...' : 'Excel डाऊनलोड'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm active:scale-95"
+            >
+              <Printer size={14} />
+              <span>प्रिंट</span>
             </button>
             <a
               href={waUrl}
@@ -887,14 +954,6 @@ export default function MarathiInvoiceModal({
               <MessageCircle size={14} />
               <span>व्हॉट्सॲप पाठवा</span>
             </a>
-            <button
-              type="button"
-              onClick={handlePrint}
-              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm active:scale-95"
-            >
-              <Printer size={14} />
-              <span>प्रिंट / सेव्ह</span>
-            </button>
             <button
               type="button"
               onClick={onClose}

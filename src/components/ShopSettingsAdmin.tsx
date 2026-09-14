@@ -1,27 +1,29 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   Store,
-  MapPin,
   Phone,
   QrCode,
   Upload,
   Save,
   CheckCircle,
-  Eye,
   RefreshCw,
-  Image as ImageIcon,
   Trash2,
   Building2,
-  FileSpreadsheet
+  Clock,
+  Lock,
+  Unlock,
+  AlertCircle,
+  Sparkles
 } from 'lucide-react';
 import {
   ShopSettings,
   defaultShopSettings,
   saveShopSettingsDB,
-  getStoredShopSettingsLocal
+  getStoredShopSettingsLocal,
+  isOrderWindowOpen,
+  formatTime12h
 } from '../store';
 import { Language } from '../i18n';
-import QRCode from 'qrcode';
 
 interface ShopSettingsAdminProps {
   lang: Language;
@@ -39,19 +41,6 @@ export default function ShopSettingsAdmin({
 }: ShopSettingsAdminProps) {
   const [settings, setSettings] = useState<ShopSettings>(() => getStoredShopSettingsLocal());
   const [saving, setSaving] = useState(false);
-  const [previewQr, setPreviewQr] = useState<string>('');
-
-  useEffect(() => {
-    if (settings.qrCodeUrl) {
-      setPreviewQr(settings.qrCodeUrl);
-    } else if (settings.upiId) {
-      QRCode.toDataURL(`upi://pay?pa=${settings.upiId}&pn=${encodeURIComponent(settings.name)}&am=100&cu=INR`, {
-        width: 160,
-        margin: 1,
-        color: { dark: '#064e3b', light: '#ffffff' }
-      }).then(url => setPreviewQr(url)).catch(() => {});
-    }
-  }, [settings.qrCodeUrl, settings.upiId, settings.name]);
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -269,6 +258,232 @@ export default function ShopSettingsAdmin({
             </div>
           </div>
 
+          {/* ═══════════════════════════════════════════
+              ADMIN ORDER ACCEPTANCE TIME LOCK SECTION
+             ═══════════════════════════════════════════ */}
+          <div className="pt-4 border-t border-slate-100 space-y-4">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center">
+                  <Clock size={18} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-800">
+                    ऑर्डर स्वीकारण्याचा वेळ / टाइम लॉक (Order Time Lock)
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    ग्राहक कोणत्या वेळेत ऑर्डर देऊ शकतात ते नियंत्रित करा (बाय डिफॉल्ट: ०६:०० ते २३:५९)
+                  </p>
+                </div>
+              </div>
+
+              {/* Status Pill */}
+              <div className="flex items-center gap-2">
+                <span className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold flex items-center gap-1 ${
+                  (settings.orderTimeLock?.enabled ?? true)
+                    ? isOrderWindowOpen(settings)
+                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                      : 'bg-rose-100 text-rose-800 border border-rose-300'
+                    : 'bg-slate-100 text-slate-700 border border-slate-300'
+                }`}>
+                  {!(settings.orderTimeLock?.enabled ?? true) ? (
+                    <>
+                      <Unlock size={12} /> २४ तास चालू (Lock Off)
+                    </>
+                  ) : isOrderWindowOpen(settings) ? (
+                    <>
+                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                      सध्या ऑर्डर चालू आहे
+                    </>
+                  ) : (
+                    <>
+                      <Lock size={12} /> सध्या ऑर्डर बंद आहे
+                    </>
+                  )}
+                </span>
+              </div>
+            </div>
+
+            {/* Enable/Disable Switch */}
+            <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+              <div className="space-y-0.5">
+                <p className="text-xs font-bold text-slate-800">टाइम लॉक चालू ठेवा (Enable Time Lock)</p>
+                <p className="text-[10px] text-slate-500">
+                  चालू असताना ग्राहक फक्त ठरवलेल्या वेळेतच ऑर्डर देऊ शकतील
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.orderTimeLock?.enabled ?? true}
+                  onChange={e => {
+                    const enabled = e.target.checked;
+                    setSettings(prev => ({
+                      ...prev,
+                      orderTimeLock: {
+                        enabled,
+                        startTime: prev.orderTimeLock?.startTime || '06:00',
+                        endTime: prev.orderTimeLock?.endTime || '23:59',
+                        customMessage: prev.orderTimeLock?.customMessage || '',
+                      }
+                    }));
+                  }}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600" />
+              </label>
+            </div>
+
+            {(settings.orderTimeLock?.enabled ?? true) && (
+              <div className="space-y-3 bg-amber-50/60 p-3.5 rounded-xl border border-amber-200/80 anim-fadeIn">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1">
+                      <Clock size={12} className="text-amber-700" />
+                      <span>ऑर्डर सुरू होण्याची वेळ (Start Time) *</span>
+                    </label>
+                    <input
+                      type="time"
+                      value={settings.orderTimeLock?.startTime || '06:00'}
+                      onChange={e => {
+                        const val = e.target.value;
+                        setSettings(prev => ({
+                          ...prev,
+                          orderTimeLock: {
+                            enabled: prev.orderTimeLock?.enabled ?? true,
+                            startTime: val,
+                            endTime: prev.orderTimeLock?.endTime || '23:59',
+                            customMessage: prev.orderTimeLock?.customMessage || '',
+                          }
+                        }));
+                      }}
+                      className="input-modern font-mono text-sm font-bold bg-white"
+                      required
+                    />
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      सकाळी: {formatTime12h(settings.orderTimeLock?.startTime || '06:00', lang)}
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1">
+                      <Lock size={12} className="text-amber-700" />
+                      <span>ऑर्डर बंद होण्याची वेळ (End Time) *</span>
+                    </label>
+                    <input
+                      type="time"
+                      value={settings.orderTimeLock?.endTime || '23:59'}
+                      onChange={e => {
+                        const val = e.target.value;
+                        setSettings(prev => ({
+                          ...prev,
+                          orderTimeLock: {
+                            enabled: prev.orderTimeLock?.enabled ?? true,
+                            startTime: prev.orderTimeLock?.startTime || '06:00',
+                            endTime: val,
+                            customMessage: prev.orderTimeLock?.customMessage || '',
+                          }
+                        }));
+                      }}
+                      className="input-modern font-mono text-sm font-bold bg-white"
+                      required
+                    />
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      रात्री: {formatTime12h(settings.orderTimeLock?.endTime || '23:59', lang)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Quick Preset Buttons */}
+                <div className="pt-2 border-t border-amber-200/60">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-amber-900 mb-1.5">
+                    ⚡ जलद निवड (Quick Presets):
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettings(prev => ({
+                          ...prev,
+                          orderTimeLock: {
+                            enabled: true,
+                            startTime: '06:00',
+                            endTime: '23:59',
+                            customMessage: prev.orderTimeLock?.customMessage || '',
+                          }
+                        }));
+                        showToast('बाय डिफॉल्ट (सकाळी ६:०० ते रात्री ११:५९) निवडले', 'info');
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 text-xs font-bold transition-all shadow-2xs"
+                    >
+                      🌟 सकाळी ०६:०० ते रात्री ११:५९ (Default)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettings(prev => ({
+                          ...prev,
+                          orderTimeLock: {
+                            enabled: true,
+                            startTime: '07:00',
+                            endTime: '23:00',
+                            customMessage: prev.orderTimeLock?.customMessage || '',
+                          }
+                        }));
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-slate-700 text-xs font-semibold transition-all shadow-2xs"
+                    >
+                      सकाळी ०७:०० ते रात्री ११:००
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettings(prev => ({
+                          ...prev,
+                          orderTimeLock: {
+                            enabled: false,
+                            startTime: '00:00',
+                            endTime: '23:59',
+                            customMessage: '',
+                          }
+                        }));
+                        showToast('२४ तास ऑर्डर चालू ठेवली', 'info');
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-all shadow-2xs"
+                    >
+                      🔓 २४ तास चालू (No Limit)
+                    </button>
+                  </div>
+                </div>
+
+                {/* Custom Message input */}
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    ग्राहकांसाठी ऐच्छिक संदेश (Custom Notification Message)
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.orderTimeLock?.customMessage || ''}
+                    onChange={e => {
+                      const msg = e.target.value;
+                      setSettings(prev => ({
+                        ...prev,
+                        orderTimeLock: {
+                          enabled: prev.orderTimeLock?.enabled ?? true,
+                          startTime: prev.orderTimeLock?.startTime || '06:00',
+                          endTime: prev.orderTimeLock?.endTime || '23:59',
+                          customMessage: msg,
+                        }
+                      }));
+                    }}
+                    placeholder="उदा. ऑर्डर स्वीकारण्याची वेळ सकाळी ६ ते रात्री ११:५९ आहे."
+                    className="input-modern text-xs bg-white"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="pt-4">
             <button
               type="submit"
@@ -281,95 +496,51 @@ export default function ShopSettingsAdmin({
           </div>
         </form>
 
-        {/* Right Live Preview: 5 Cols */}
+        {/* Right Info Cards: 5 Cols */}
         <div className="lg:col-span-5 space-y-4">
-          <div className="glass-card rounded-2xl p-5 border border-emerald-200/80 anim-fadeUp">
-            <div className="flex items-center justify-between mb-3 border-b border-slate-100 pb-2">
-              <span className="text-xs font-extrabold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
-                <Eye size={14} /> बिलावर असे दिसेल (Live Bill Header)
+          {/* Time Lock Preview Card */}
+          <div className="glass-card rounded-2xl p-5 border border-amber-200/80 anim-fadeUp bg-amber-50/40 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-bold text-amber-900 flex items-center gap-1.5">
+                <Clock size={16} className="text-amber-700" />
+                <span>ऑर्डर टाइम लॉक स्थिती (Time Lock Status)</span>
               </span>
-              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                थेट प्रीव्ह्यू
+              <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${
+                !(settings.orderTimeLock?.enabled ?? true)
+                  ? 'bg-slate-200 text-slate-700'
+                  : isOrderWindowOpen(settings)
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-rose-100 text-rose-800'
+              }`}>
+                {!(settings.orderTimeLock?.enabled ?? true)
+                  ? 'अमर्याद (२४ तास)'
+                  : isOrderWindowOpen(settings)
+                    ? 'सध्या सुरू आहे'
+                    : 'सध्या बंद आहे'}
               </span>
             </div>
 
-            {/* Bill Header Mock */}
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
-              <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-3">
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xl">🥬</span>
-                    <h4 className="text-base font-black text-slate-900 leading-tight">
-                      {settings.name || 'दुकान नाव'}
-                    </h4>
-                  </div>
-                  <p className="text-[11px] font-bold text-emerald-800">
-                    {settings.subtitle}
-                  </p>
-                  <p className="text-[10px] text-slate-600 flex items-start gap-1 pt-0.5">
-                    <MapPin size={11} className="text-emerald-700 flex-shrink-0 mt-0.5" />
-                    <span><strong>पत्ता:</strong> {settings.address}</span>
-                  </p>
-                  <p className="text-[10px] text-slate-700 font-semibold flex items-center gap-1">
-                    <Phone size={10} className="text-slate-500" />
-                    <span><strong>संपर्क:</strong> {settings.phone} {settings.phone2 ? `/ ${settings.phone2}` : ''}</span>
-                  </p>
-                </div>
-
-                <div className="text-right flex-shrink-0">
-                  <div className="px-2 py-0.5 rounded bg-emerald-700 text-white text-[9px] font-black uppercase">
-                    इनव्हॉइस
-                  </div>
-                  <p className="text-[9px] text-slate-400 mt-1">बिल क्र: #1001</p>
-                </div>
+            <div className="p-3.5 bg-white rounded-xl border border-amber-200 text-xs space-y-2">
+              <div className="flex justify-between text-slate-700 items-center">
+                <span>ऑर्डर स्वीकारण्याची वेळ:</span>
+                <strong className="text-slate-900 font-mono bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                  {formatTime12h(settings.orderTimeLock?.startTime || '06:00', lang)} ते {formatTime12h(settings.orderTimeLock?.endTime || '23:59', lang)}
+                </strong>
               </div>
-
-              {/* QR Preview Block */}
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-[10px] font-black text-slate-500 uppercase tracking-wider flex items-center gap-1">
-                    <QrCode size={11} className="text-emerald-600" />
-                    <span>पेमेंट QR कोड:</span>
-                  </p>
-                  <p className="text-[11px] font-bold text-slate-800">
-                    {settings.qrCodeUrl ? 'कस्टम अपलोड केलेला QR' : 'UPI ऑटो QR कोड'}
-                  </p>
-                  {settings.upiId && (
-                    <p className="text-[10px] font-mono text-emerald-700">
-                      {settings.upiId}
-                    </p>
-                  )}
-                </div>
-
-                {previewQr ? (
-                  <div className="text-center flex-shrink-0">
-                    <img
-                      src={previewQr}
-                      alt="QR Code"
-                      className="w-16 h-16 rounded-lg border border-slate-300 p-0.5 bg-white shadow-xs object-contain"
-                    />
-                  </div>
-                ) : (
-                  <div className="w-16 h-16 rounded-lg border border-dashed border-slate-300 flex items-center justify-center text-slate-300 bg-white">
-                    <ImageIcon size={20} />
-                  </div>
-                )}
-              </div>
-
-              <div className="text-center pt-2 text-[10px] text-slate-500 border-t border-dashed border-slate-200">
-                🙏 आपल्या विश्वासाबद्दल धन्यवाद! - <strong>{settings.name}</strong>
-              </div>
+              <p className="text-[11px] text-slate-500 pt-2 border-t border-slate-100">
+                {settings.orderTimeLock?.customMessage || `ऑर्डर वेळ सकाळी ०६:०० ते रात्री ११:५९ पर्यंत चालू राहील.`}
+              </p>
             </div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-emerald-50/80 border border-emerald-200 text-xs text-emerald-900 space-y-1.5">
+          <div className="p-4 rounded-2xl bg-emerald-50/80 border border-emerald-200 text-xs text-emerald-900 space-y-2">
             <p className="font-bold flex items-center gap-1.5">
-              <CheckCircle size={14} className="text-emerald-600" />
+              <CheckCircle size={15} className="text-emerald-600" />
               <span>सर्व बिलांवर आपोआप लागू:</span>
             </p>
-            <ul className="list-disc list-inside text-[11px] space-y-0.5 text-emerald-800 pl-1">
-              <li>ग्राहक आणि प्रशासक दोघांच्याही A4 इनव्हॉइसवर नवीन पत्ता व नाव दिसेल.</li>
-              <li>थर्मल प्रिंट पावती व डिलिव्हरी चालानवर अपडेट होईल.</li>
+            <ul className="list-disc list-inside text-[11px] space-y-1 text-emerald-800 pl-1">
+              <li>ग्राहक आणि ॲडमिन दोघांच्याही A4 इनव्हॉइसवर नवीन पत्ता व नाव दिसेल.</li>
+              <li>डिलिव्हरी चालान व बिलावर हे तपशील अपडेट राहतील.</li>
               <li>व्हॉट्सॲपवर पाठवल्या जाणाऱ्या बिलामध्ये नवीन माहिती जाईल.</li>
             </ul>
           </div>

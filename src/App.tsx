@@ -6,7 +6,7 @@ import {
   products as allProducts, defaultUsers,
   generateOrderId, formatDate, getTodayStr, getItemCategory,
   fetchUsers, fetchOrders, saveOrderDB, updateOrderDB, saveUserDB, deleteUserDB, isDbOnline,
-  isOrderWindowOpen, getOrderWindowMessage,
+  isOrderWindowOpen, getOrderWindowMessage, formatTime12h,
   requestPasswordReset, resetPasswordWithCode,
   subscribeOrders, subscribeUsers,
   ShopSettings, getStoredShopSettingsLocal, fetchShopSettings, subscribeShopSettings,
@@ -197,7 +197,7 @@ export default function App() {
       setCurrentUser(activeAdmin);
       setActiveTab('dashboard');
       setSidebarOpen(false);
-      showToast(lang === 'mr' ? 'प्रशासक म्हणून लॉगिन झाले!' : lang === 'hi' ? 'व्यवस्थापक के रूप में लॉगिन हुआ!' : 'Logged in as Admin successfully!', 'success');
+      showToast(lang === 'mr' ? 'ॲडमिन म्हणून लॉगिन झाले!' : lang === 'hi' ? 'एडमिन के रूप में लॉगिन हुआ!' : 'Logged in as Admin successfully!', 'success');
       return;
     }
 
@@ -297,8 +297,8 @@ export default function App() {
 
   const placeOrder = () => {
     if (!currentUser || !cart.length) return;
-    if (!isOrderWindowOpen()) {
-      showToast(getOrderWindowMessage(lang as Language), 'error');
+    if (!isOrderWindowOpen(shopSettings)) {
+      showToast(getOrderWindowMessage(lang as Language, shopSettings), 'error');
       return;
     }
     const newItems = cart.map(c => ({
@@ -568,13 +568,6 @@ export default function App() {
           onOpenShortcutModal={() => setShowShortcutModal(true)}
           onTriggerInstall={triggerInstall}
         />
-        <AndroidShortcutModal
-          isOpen={showShortcutModal}
-          onClose={() => setShowShortcutModal(false)}
-          lang={lang}
-          onInstallDirectly={triggerInstall}
-          isInstallable={isInstallable}
-        />
       </div>
     );
   }
@@ -610,17 +603,6 @@ export default function App() {
               <button onClick={() => { setActiveTab('newOrder'); setSidebarOpen(false); }} className="relative flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 transition-all active:scale-95 text-xs font-bold">
                 <ShoppingCart size={16} />
                 <span className="min-w-5 h-5 px-1 bg-gradient-to-br from-rose-500 to-pink-600 text-[10px] font-black rounded-full flex items-center justify-center">{cart.length}</span>
-              </button>
-            )}
-            {!isInstalled && (
-              <button
-                type="button"
-                onClick={() => isInstallable ? triggerInstall() : setShowShortcutModal(true)}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 hover:text-white border border-emerald-400/30 text-xs font-bold transition-all active:scale-95 shadow-sm"
-                title="Android मोबाईलवर शॉर्टकट बनवा"
-              >
-                <Smartphone size={14} className="text-emerald-300" />
-                <span className="hidden sm:inline">ॲप शॉर्टकट</span>
               </button>
             )}
             <LangSelector lang={lang} setLang={setLang} />
@@ -667,20 +649,6 @@ export default function App() {
             </nav>
 
             <div className="pt-3 mt-3 border-t border-slate-200/60 space-y-1">
-              {!isInstalled && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSidebarOpen(false);
-                    if (isInstallable) triggerInstall();
-                    else setShowShortcutModal(true);
-                  }}
-                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-emerald-700 bg-emerald-50/90 hover:bg-emerald-100 border border-emerald-200 font-bold transition-all active:scale-95"
-                >
-                  <Smartphone size={18} className="text-emerald-600 flex-shrink-0" />
-                  <span className="text-xs">{lang === 'mr' ? 'मोबाईलवर शॉर्टकट जोडा' : 'Add Mobile Shortcut'}</span>
-                </button>
-              )}
               <button onClick={() => setShowLogoutConfirm(true)} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-red-500 hover:bg-red-50 transition-all duration-200 group">
                 <LogOut size={18} className="group-hover:rotate-[-12deg] transition-transform" />
                 <span className="text-sm font-semibold">{t('logout')}</span>
@@ -693,18 +661,18 @@ export default function App() {
           <div key={activeTab} className="anim-fadeUp">
             {isAdmin ? (<>
               {activeTab === 'dashboard'       && <AdminDash orders={orders} users={users} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} />}
-              {activeTab === 'approveOrders'   && <ApproveOrders orders={orders} users={users} onApprove={approveOrder} onTogglePayment={togglePayment} onUpdatePrice={updateOrderItemPrice} onUpdateItem={updateOrderItem} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} />}
+              {activeTab === 'approveOrders'   && <ApproveOrders orders={orders} users={users} onApprove={approveOrder} onTogglePayment={togglePayment} onUpdatePrice={updateOrderItemPrice} onUpdateItem={updateOrderItem} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} showToast={showToast} />}
               {activeTab === 'shopSettings'    && <ShopSettingsAdmin lang={lang} t={t} navigate={navigate} showToast={showToast} onSettingsUpdated={setShopSettings} />}
               {activeTab === 'manageUsers'     && <ManageUsers users={users} onCreate={createNewUser} onUpdate={adminUpdateUser} onDelete={deleteUser} onChangePassword={adminChangeUserPassword} t={t} navigate={navigate} showToast={showToast} />}
-              {activeTab === 'reports'         && <AdminReports orders={orders} users={users} t={t} lang={lang} onTogglePayment={togglePayment} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} />}
-              {activeTab === 'profile'         && <ProfilePage user={currentUser} t={t} lang={lang} navigate={navigate} onChangePassword={changePassword} onUpdateProfile={updateProfile} showToast={showToast} onOpenShortcutModal={() => setShowShortcutModal(true)} isInstallable={isInstallable} isInstalled={isInstalled} onTriggerInstall={triggerInstall} />}
+              {activeTab === 'reports'         && <AdminReports orders={orders} users={users} t={t} lang={lang} onTogglePayment={togglePayment} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} showToast={showToast} />}
+              {activeTab === 'profile'         && <ProfilePage user={currentUser} t={t} lang={lang} navigate={navigate} onChangePassword={changePassword} onUpdateProfile={updateProfile} showToast={showToast} />}
             </>) : (<>
-              {activeTab === 'dashboard'  && <UserDash orders={orders} currentUser={currentUser} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} isInstallable={isInstallable} isInstalled={isInstalled} onOpenShortcutModal={() => setShowShortcutModal(true)} onTriggerInstall={triggerInstall} />}
-              {activeTab === 'newOrder'   && <NewOrder lang={lang} t={t} onAddToCart={addToCart} cart={cart} navigate={navigate} onUpdateQty={updateCartQty} onSetQty={setCartQty} onRemove={removeFromCart} onPlaceOrder={placeOrder} productsCatalog={productsCatalog} />}
+              {activeTab === 'dashboard'  && <UserDash orders={orders} currentUser={currentUser} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} />}
+              {activeTab === 'newOrder'   && <NewOrder lang={lang} t={t} onAddToCart={addToCart} cart={cart} navigate={navigate} onUpdateQty={updateCartQty} onSetQty={setCartQty} onRemove={removeFromCart} onPlaceOrder={placeOrder} productsCatalog={productsCatalog} shopSettings={shopSettings} />}
               {activeTab === 'myOrders'   && <MyOrders orders={orders} currentUser={currentUser} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} />}
               {activeTab === 'myPayments' && <MyPayments orders={orders} currentUser={currentUser} t={t} lang={lang} navigate={navigate} />}
-              {activeTab === 'reports'     && <UserReports orders={orders} currentUser={currentUser} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} />}
-              {activeTab === 'profile'    && <ProfilePage user={currentUser} t={t} lang={lang} navigate={navigate} onChangePassword={changePassword} onUpdateProfile={updateProfile} showToast={showToast} onOpenShortcutModal={() => setShowShortcutModal(true)} isInstallable={isInstallable} isInstalled={isInstalled} onTriggerInstall={triggerInstall} />}
+              {activeTab === 'reports'     && <UserReports orders={orders} currentUser={currentUser} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} showToast={showToast} />}
+              {activeTab === 'profile'    && <ProfilePage user={currentUser} t={t} lang={lang} navigate={navigate} onChangePassword={changePassword} onUpdateProfile={updateProfile} showToast={showToast} />}
             </>)}
           </div>
         </main>
@@ -1080,7 +1048,7 @@ function LoginScreen({
           await saveUserDB(adminUser);
           onLoginSuccess(adminUser);
         }
-        showToast(L('प्रशासक म्हणून यशस्वीरीत्या लॉगिन झाले!', 'व्यवस्थापक के रूप में सफलतापूर्वक लॉगिन हुआ!', 'Logged in as Admin successfully!'), 'success');
+        showToast(L('ॲडमिन म्हणून यशस्वीरीत्या लॉगिन झाले!', 'एडमिन के रूप में सफलतापूर्वक लॉगिन हुआ!', 'Logged in as Admin successfully!'), 'success');
         return;
       }
 
@@ -1160,15 +1128,6 @@ function LoginScreen({
         <h1 className="text-2xl md:text-3xl font-extrabold text-slate-800 tracking-tight mb-1">{t('loginTitle')}</h1>
         <p className="text-slate-500 text-xs md:text-sm">{t('loginSubtitle')}</p>
       </div>
-
-      {!isInstalled && onOpenShortcutModal && (
-        <AndroidShortcutBanner
-          lang={lang}
-          onOpenGuide={onOpenShortcutModal}
-          onInstall={onTriggerInstall}
-          isInstallable={isInstallable}
-        />
-      )}
 
       <div className="glass rounded-3xl shadow-2xl shadow-black/8 p-6 md:p-8 border border-white/50">
         {/* LOGIN FORM */}
@@ -1256,6 +1215,45 @@ function LoginScreen({
             ))}
           </div>
         </div>
+      </div>
+
+      {/* Direct Android Mobile Shortcut / Install Option on Login Screen */}
+      <div className="mt-4 p-4 rounded-3xl bg-gradient-to-br from-emerald-600 via-emerald-700 to-teal-800 text-white shadow-xl shadow-emerald-900/20 border border-emerald-400/30 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-sm border border-white/20 flex items-center justify-center flex-shrink-0 text-xl shadow-inner">
+            📲
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-black tracking-tight text-white flex items-center gap-1.5">
+              <Smartphone size={14} className="text-emerald-200" />
+              {lang === 'mr' ? 'मोबाईलवर ॲप इन्स्टॉल करा' : lang === 'hi' ? 'मोबाइल पर ऐप इंस्टॉल करें' : 'Install App on Mobile'}
+            </p>
+            <p className="text-[11px] text-emerald-100/90 leading-tight mt-0.5 truncate">
+              {lang === 'mr'
+                ? 'स्क्रीनवर Freshvegekart शॉर्टकट जोडा'
+                : 'Add 1-tap Freshvegekart shortcut to home screen'}
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (isInstallable && onTriggerInstall) {
+              onTriggerInstall();
+            } else if (onOpenShortcutModal) {
+              onOpenShortcutModal();
+            }
+          }}
+          className="px-3.5 py-2.5 rounded-2xl bg-white text-emerald-800 text-xs font-black shadow-lg hover:bg-emerald-50 active:scale-95 transition-all flex items-center gap-1.5 flex-shrink-0 cursor-pointer"
+        >
+          <Smartphone size={14} className="text-emerald-600" />
+          <span>
+            {isInstalled
+              ? (lang === 'mr' ? 'इन्स्टॉल आहे' : 'Installed')
+              : (lang === 'mr' ? 'इन्स्टॉल करा' : 'Install')}
+          </span>
+        </button>
       </div>
     </div>
   );
@@ -1577,7 +1575,7 @@ function AdminDash({ orders, users, t, lang, navigate, onOpenInvoice, onOpenWhat
 /* ================================================================
    APPROVE ORDERS — User names → click → category-wise items → rate
    ================================================================ */
-function ApproveOrders({ orders, users, onApprove, onTogglePayment, onUpdatePrice, onUpdateItem, t, lang, navigate, onOpenInvoice, onOpenWhatsApp }: SharedProps & {
+function ApproveOrders({ orders, users, onApprove, onTogglePayment, onUpdatePrice, onUpdateItem, t, lang, navigate, onOpenInvoice, onOpenWhatsApp, showToast }: SharedProps & {
   users?: User[];
   onApprove: (id: string, s: 'approved' | 'rejected') => void;
   onTogglePayment: (id: string) => void;
@@ -1585,6 +1583,7 @@ function ApproveOrders({ orders, users, onApprove, onTogglePayment, onUpdatePric
   onUpdateItem?: (orderId: string, itemIdx: number, updates: { price?: number; quantity?: number; unit?: string }) => void;
   onOpenInvoice?: (order: Order) => void;
   onOpenWhatsApp?: (order: Order) => void;
+  showToast?: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }) {
   const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
   const filtered = filter === 'all' ? orders : orders.filter(o => o.status === filter);
@@ -1642,115 +1641,197 @@ function ApproveOrders({ orders, users, onApprove, onTogglePayment, onUpdatePric
 
   const downloadPdf = async () => {
     try {
+      const now = new Date();
+      const day = String(now.getDate()).padStart(2, '0');
+      const month = String(now.getMonth() + 1).padStart(2, '0');
+      const year = now.getFullYear();
+      const downloadDateStr = `${day}-${month}-${year}`;
+      const downloadTimeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+
       const totalAmt = sorted.reduce((s, o) => s + o.totalAmount, 0);
       const paidTotal = sorted.filter(o => o.paymentStatus === 'paid').reduce((s, o) => s + o.totalAmount, 0);
       const unpaidTotal = totalAmt - paidTotal;
 
       const columns: ExportColumn[] = [
-        { key: 'order', label: 'Order #', width: 24, align: 'center' },
-        { key: 'date', label: 'Date', width: 20, align: 'center' },
-        { key: 'customer', label: 'Customer Name', width: 32, align: 'left' },
-        { key: 'category', label: 'Category', width: 22, align: 'center' },
-        { key: 'item', label: 'Item Name', width: 46, align: 'left' },
-        { key: 'qty', label: 'Qty', width: 14, align: 'right' },
-        { key: 'unit', label: 'Unit', width: 12, align: 'center' },
-        { key: 'rate', label: 'Rate (₹)', width: 18, align: 'right' },
-        { key: 'amount', label: 'Amount (₹)', width: 20, align: 'right' },
-        { key: 'total', label: 'Order Total (₹)', width: 24, align: 'right' },
-        { key: 'payment', label: 'Payment', width: 18, align: 'center' },
+        { key: 'sr', label: lang === 'mr' ? 'अ.क्र.' : 'Sr', width: 10, align: 'center' },
+        { key: 'order', label: lang === 'mr' ? 'ऑर्डर क्र.' : 'Order #', width: 18, align: 'center' },
+        { key: 'date', label: lang === 'mr' ? 'तारीख' : 'Date', width: 18, align: 'center' },
+        { key: 'customer', label: lang === 'mr' ? 'ग्राहक / फर्म नाव' : 'Customer Name', width: 34, align: 'left' },
+        { key: 'item', label: lang === 'mr' ? 'भाजीपाला / मालाचा तपशील' : 'Item Details', width: 50, align: 'left' },
+        { key: 'qty', label: lang === 'mr' ? 'प्रमाण' : 'Qty', width: 16, align: 'right' },
+        { key: 'rate', label: lang === 'mr' ? 'दर (₹)' : 'Rate (₹)', width: 16, align: 'right' },
+        { key: 'amount', label: lang === 'mr' ? 'रक्कम (₹)' : 'Amount (₹)', width: 18, align: 'right' },
+        { key: 'total', label: lang === 'mr' ? 'एकूण बिल (₹)' : 'Total (₹)', width: 20, align: 'right' },
+        { key: 'payment', label: lang === 'mr' ? 'पेमेंट' : 'Payment', width: 16, align: 'center' },
       ];
 
       const rows: ExportRow[] = [];
+      let globalIdx = 1;
       sorted.forEach(o => {
+        const u = users?.find(user => user.id === o.userId);
+        const displayName = o.hotelName ? `${o.hotelName} (${o.userName})` : (u?.hotelName ? `${u.hotelName} (${o.userName})` : o.userName);
+
         o.items.forEach((it, idx) => {
           const cat = getItemCategory(it.itemId);
-          const catLabel = cat === 'vegetables' ? (lang === 'en' ? 'Veg' : t('vegetables')) : cat === 'englishVegetables' ? (lang === 'en' ? 'Eng Veg' : t('englishVegetables')) : (lang === 'en' ? 'Fruit' : t('fruits'));
-          const itemName = lang !== 'en' && it.name[lang] ? `${it.name[lang]} (${it.name.en})` : it.name.en;
+          const catLabel = cat === 'vegetables' ? (lang === 'mr' ? 'भाजी' : 'Veg') : cat === 'englishVegetables' ? (lang === 'mr' ? 'इंग्लिश' : 'Eng') : (lang === 'mr' ? 'फळ' : 'Fruit');
+          const p = allProducts.find(x => x.id === it.itemId);
+          const rawUnit = it.unit || p?.unit || 'kg';
+          const unitStr = lang === 'mr' ? (rawUnit === 'kg' ? 'कि.' : rawUnit === 'bunch' ? 'जुडी' : rawUnit === 'piece' ? 'नग' : rawUnit) : rawUnit;
+          const itemName = lang === 'mr' ? (it.name.mr || it.name.en) : it.name.en;
 
           rows.push({
+            sr: idx === 0 ? globalIdx : '',
             order: idx === 0 ? o.id : '',
             date: idx === 0 ? formatDate(o.date) : '',
-            customer: idx === 0 ? o.userName : '',
-            category: catLabel,
-            item: itemName,
-            qty: it.quantity,
-            unit: allProducts.find(p => p.id === it.itemId)?.unit || 'kg',
-            rate: it.price > 0 ? it.price.toLocaleString('en-IN') : '—',
-            amount: it.total > 0 ? it.total.toLocaleString('en-IN') : '—',
-            total: idx === 0 ? o.totalAmount.toLocaleString('en-IN') : '',
-            payment: idx === 0 ? (o.paymentStatus === 'paid' ? 'Paid' : 'Unpaid') : '',
+            customer: idx === 0 ? displayName : '',
+            item: `[${catLabel}] ${itemName}`,
+            qty: `${it.quantity} ${unitStr}`,
+            rate: it.price > 0 ? `₹${it.price}` : '—',
+            amount: it.total > 0 ? `₹${it.total.toLocaleString('en-IN')}` : '—',
+            total: idx === 0 ? `₹${o.totalAmount.toLocaleString('en-IN')}` : '',
+            payment: idx === 0 ? (o.paymentStatus === 'paid' ? (lang === 'mr' ? 'जमा' : 'Paid') : (lang === 'mr' ? 'बाकी' : 'Unpaid')) : '',
           });
         });
+        globalIdx++;
       });
 
       await generatePdfReport({
-        title: 'Order Processing & Bill Summary',
-        subtitle: `Filter: ${t(filter)}`,
-        meta: `Generated: ${formatDate(getTodayStr())}  |  Orders: ${sorted.length}  |  Total: ₹${totalAmt.toLocaleString('en-IN')}  |  Paid: ₹${paidTotal.toLocaleString('en-IN')}  |  Pending: ₹${unpaidTotal.toLocaleString('en-IN')}`,
+        title: lang === 'mr' ? 'ऑर्डर प्रक्रिया व दर मंजुरी अहवाल' : 'Order Processing & Rate Approval Report',
+        subtitle: lang === 'mr' ? `फिल्टर स्थिती: ${t(filter)}` : `Filter: ${t(filter)}`,
+        meta: lang === 'mr'
+          ? `डाऊनलोड दिनांक: ${day}/${month}/${year} (${downloadTimeStr})  |  एकूण ऑर्डर्स: ${sorted.length}  |  एकूण बिल रक्कम: ₹${totalAmt.toLocaleString('en-IN')}  |  जमा: ₹${paidTotal.toLocaleString('en-IN')}  |  बाकी: ₹${unpaidTotal.toLocaleString('en-IN')}`
+          : `Downloaded: ${day}/${month}/${year} (${downloadTimeStr})  |  Orders: ${sorted.length}  |  Total: ₹${totalAmt.toLocaleString('en-IN')}  |  Paid: ₹${paidTotal.toLocaleString('en-IN')}  |  Pending: ₹${unpaidTotal.toLocaleString('en-IN')}`,
         lang: lang as Language,
-        kpis: [['Total Orders', sorted.length], ['Grand Total', totalAmt], ['Collected (Paid)', paidTotal], ['Pending', unpaidTotal]],
+        kpis: [
+          [lang === 'mr' ? 'एकूण ऑर्डर्स' : 'Total Orders', sorted.length],
+          [lang === 'mr' ? 'एकूण बिल रक्कम' : 'Grand Total', totalAmt],
+          [lang === 'mr' ? 'जमा रक्कम' : 'Collected (Paid)', paidTotal],
+          [lang === 'mr' ? 'बाकी रक्कम' : 'Pending', unpaidTotal]
+        ],
         columns,
         rows,
-        fileName: 'vaibhav-orders.pdf',
+        grandTotal: totalAmt,
+        paidTotal,
+        unpaidTotal,
+        fileName: `vaibhav-order-processing-${downloadDateStr}.pdf`,
       });
     } catch (e) {
       console.error('PDF Error:', e);
-      alert(`PDF download failed: ${e instanceof Error ? e.message : 'Unknown error'}`);
+      if (showToast) showToast(`PDF download failed: ${e instanceof Error ? e.message : 'Unknown error'}`, 'error');
     }
   };
 
   const downloadExcel = async () => {
     try {
+      const now = new Date();
+      const day = String(now.getDate()).padStart(2, '0');
+      const month = String(now.getMonth() + 1).padStart(2, '0');
+      const year = now.getFullYear();
+      const downloadDateStr = `${day}-${month}-${year}`;
+      const downloadTimeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+
       const totalAmt = sorted.reduce((s, o) => s + o.totalAmount, 0);
       const paidTotal = sorted.filter(o => o.paymentStatus === 'paid').reduce((s, o) => s + o.totalAmount, 0);
       const unpaidTotal = totalAmt - paidTotal;
 
       const titleRows: (string | number)[][] = [
-        ['VAIBHAV FRUIT & VEGETABLE SUPPLIER'],
-        ['Order Processing & Bill Summary (' + t(filter) + ')'],
-        ['Generated: ' + formatDate(getTodayStr())],
+        ['वैभव फ्रुट & व्हेजीटेबल सप्लायर, मानवत'],
+        ['मो. ९८२२८५१४१० / ९४२२८७७५४३  |  हॉटेल, मेस व खानावळींसाठी ताज्या भाजीपाल्याचे विक्रेते'],
+        ['ऑर्डर प्रक्रिया व दर मंजुरी अहवाल (Order Processing & Rate Approval)  |  फिल्टर स्थिती: ' + t(filter)],
+        [`डाऊनलोड दिनांक: ${day}/${month}/${year}   वेळ: ${downloadTimeStr}`],
         [],
-        ['Summary: ' + `Total Orders: ${sorted.length} | Grand Total: ₹${totalAmt.toLocaleString('en-IN')} | Paid: ₹${paidTotal.toLocaleString('en-IN')} | Pending: ₹${unpaidTotal.toLocaleString('en-IN')}`],
+        ['--- सारांश (SUMMARY OVERVIEW) ---'],
+        ['एकूण ऑर्डर्स', sorted.length, '', 'एकूण बिल रक्कम (₹)', totalAmt, '', 'जमा रक्कम (₹)', paidTotal, '', 'बाकी रक्कम (₹)', unpaidTotal],
         [],
       ];
 
-      const headerLabels = ['Order #', 'Date', 'Customer Name', 'Category', 'Item Name', 'Quantity', 'Unit', 'Rate (₹)', 'Amount (₹)', 'Order Total (₹)', 'Payment Status'];
+      const headerLabels = lang === 'mr' ? [
+        'अ.क्र.',
+        'ऑर्डर क्र.',
+        'तारीख',
+        'ग्राहक नाव',
+        'हॉटेल / फर्म',
+        'मोबाईल नंबर',
+        'वर्गवारी',
+        'भाजीपाला / मालाचे नाव',
+        'प्रमाण',
+        'एकक',
+        'दर (₹)',
+        'रक्कम (₹)',
+        'ऑर्डर एकूण बिल (₹)',
+        'ऑर्डर स्थिती',
+        'पेमेंट स्थिती'
+      ] : [
+        'Sr No',
+        'Order #',
+        'Date',
+        'Customer Name',
+        'Hotel / Firm',
+        'Mobile No',
+        'Category',
+        'Item Name',
+        'Quantity',
+        'Unit',
+        'Rate (₹)',
+        'Amount (₹)',
+        'Order Total (₹)',
+        'Order Status',
+        'Payment Status'
+      ];
 
       const dataRows: (string | number)[][] = [];
+      let globalIdx = 1;
       sorted.forEach(o => {
+        const u = users?.find(user => user.id === o.userId);
+        const hotelName = o.hotelName || u?.hotelName || '—';
+        const userPhone = u?.phone || '—';
+        const orderStatus = o.status === 'approved' ? (lang === 'mr' ? 'मंजूर' : 'Approved') : o.status === 'rejected' ? (lang === 'mr' ? 'नाकारली' : 'Rejected') : (lang === 'mr' ? 'पेंडिंग' : 'Pending');
+        const payStatus = o.paymentStatus === 'paid' ? (lang === 'mr' ? 'जमा' : 'Paid') : (lang === 'mr' ? 'बाकी' : 'Unpaid');
+
         o.items.forEach((it, idx) => {
           const cat = getItemCategory(it.itemId);
           const catLabel = cat === 'vegetables' ? t('vegetables') : cat === 'englishVegetables' ? t('englishVegetables') : t('fruits');
-          const itemName = `${it.name[lang]} (${it.name.en})`;
+          const itemName = `${it.name[lang] || it.name.en} (${it.name.en})`;
+          const rawUnit = it.unit || allProducts.find(p => p.id === it.itemId)?.unit || 'kg';
+          const unitStr = lang === 'mr' ? (rawUnit === 'kg' ? 'कि.' : rawUnit === 'bunch' ? 'जुडी' : rawUnit === 'piece' ? 'नग' : rawUnit) : rawUnit;
 
           dataRows.push([
+            idx === 0 ? globalIdx : '',
             idx === 0 ? o.id : '',
             idx === 0 ? formatDate(o.date) : '',
             idx === 0 ? o.userName : '',
+            idx === 0 ? hotelName : '',
+            idx === 0 ? userPhone : '',
             catLabel,
             itemName,
             it.quantity,
-            allProducts.find(p => p.id === it.itemId)?.unit || 'kg',
+            unitStr,
             it.price > 0 ? it.price : 0,
             it.total > 0 ? it.total : 0,
-            idx === 0 ? o.totalAmount : 0,
-            idx === 0 ? (o.paymentStatus === 'paid' ? 'Paid' : 'Unpaid') : '',
+            idx === 0 ? o.totalAmount : '',
+            idx === 0 ? orderStatus : '',
+            idx === 0 ? payStatus : '',
           ]);
         });
+        globalIdx++;
       });
 
       await generateExcelReport({
-        sheetName: 'Order Processing',
+        sheetName: lang === 'mr' ? 'ऑर्डर प्रक्रिया अहवाल' : 'Order Processing',
         titleRows,
         headerLabels,
         dataRows,
-        summaryFooter: [['TOTAL:', totalAmt], ['PAID:', paidTotal], ['PENDING:', unpaidTotal]],
-        columnWidths: [20, 12, 22, 16, 30, 10, 8, 12, 14, 16, 14],
-        fileName: 'vaibhav-orders.xlsx',
+        summaryFooter: [
+          [lang === 'mr' ? 'एकूण (TOTAL):' : 'TOTAL:', totalAmt],
+          [lang === 'mr' ? 'जमा (PAID):' : 'PAID:', paidTotal],
+          [lang === 'mr' ? 'बाकी (PENDING):' : 'PENDING:', unpaidTotal]
+        ],
+        columnWidths: [8, 16, 14, 20, 22, 14, 16, 28, 10, 8, 12, 14, 18, 14, 14],
+        fileName: `vaibhav-order-processing-${downloadDateStr}.xlsx`,
       });
     } catch (e) {
       console.error('Excel Error:', e);
-      alert(`Excel download failed: ${e instanceof Error ? e.message : 'Unknown error'}`);
+      if (showToast) showToast(`Excel download failed: ${e instanceof Error ? e.message : 'Unknown error'}`, 'error');
     }
   };
 
@@ -2117,158 +2198,171 @@ function ManageUsers({ users, onCreate, onUpdate, onDelete, onChangePassword, t,
       </div>
 
       {show && (
-        <div className="glass-card rounded-2xl p-6 anim-scaleIn border border-emerald-200">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
-              <Sparkles size={16} className="text-emerald-500" /> नवीन वापरकर्ता (User / Hotel) तयार करा
-            </h3>
-            <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
-              🔒 केवळ ॲडमिन नियंत्रित
-            </span>
-          </div>
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[90] flex items-center justify-center p-4 anim-fadeIn" onClick={() => setShow(false)}>
+          <div className="bg-white rounded-3xl p-6 max-w-xl w-full shadow-2xl anim-scaleUp border border-slate-100 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
+                <Sparkles size={16} className="text-emerald-500" /> नवीन वापरकर्ता (User / Hotel) तयार करा
+              </h3>
+              <button type="button" onClick={() => setShow(false)} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors">
+                <X size={18} />
+              </button>
+            </div>
 
-          <form onSubmit={submit} className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">{t('name')} *</label>
-              <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} className="input-modern" placeholder="उदा. अमोल पाटील" required />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-emerald-700 mb-1.5 uppercase tracking-wider flex items-center gap-1">
-                <Building2 size={13} /> हॉटेल / मेस / फर्मचे नाव *
-              </label>
-              <input value={form.hotelName} onChange={e => setForm({ ...form, hotelName: e.target.value })} className="input-modern border-emerald-300 focus:border-emerald-500" placeholder="उदा. हॉटेल जगदंब / मेस" required />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">{t('username')} *</label>
-              <input value={form.username} onChange={e => setForm({ ...form, username: e.target.value.toLowerCase().replace(/\s+/g, '_') })} className="input-modern" placeholder="उदा. hotel_jagdamb" required />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">{t('password')} *</label>
-              <PasswordInput value={form.password} onChange={v => setForm({ ...form, password: v })} placeholder={t('password')} required />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">
-                {t('phone')} (१० अंकी मोबाईल नंबर)
-              </label>
-              <div className="relative">
-                <input
-                  type="tel"
-                  inputMode="numeric"
-                  maxLength={10}
-                  value={form.phone}
-                  onChange={e => setForm({ ...form, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })}
-                  className="input-modern tracking-wider pr-14"
-                  placeholder="9876543210"
-                />
-                <span className="absolute right-3 top-2.5 text-[11px] font-bold text-slate-400">
-                  {form.phone.length}/10
-                </span>
+            <form onSubmit={submit} className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">{t('name')} *</label>
+                <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} className="input-modern" placeholder="उदा. अमोल पाटील" required />
               </div>
-              <p className="text-[10px] text-slate-400 mt-1">फक्त १० अंकी मोबाईल नंबर टाका.</p>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">
-                गुगल लॉगिनसाठी Gmail (Google Login Email)
-              </label>
-              <input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} className="input-modern" placeholder="hotel@gmail.com" />
-              <p className="text-[10px] text-slate-400 mt-1">💡 हे Gmail नोंदवल्यास युजर एका क्लिकवर गुगलने लॉगिन करू शकेल.</p>
-            </div>
-            <div className="md:col-span-2">
-              <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">डिलिव्हरी पत्ता / परिसर</label>
-              <input value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} className="input-modern" placeholder="उदा. भाजी मार्केटजवळ, स्टेशन रोड" />
-            </div>
-            <div className="md:col-span-2 flex gap-3 justify-end pt-2">
-              <button type="button" onClick={() => setShow(false)} className="px-5 py-2.5 rounded-xl border-2 border-slate-200 text-slate-500 font-semibold hover:bg-slate-50 transition-all text-sm">{t('cancel')}</button>
-              <button type="submit" className="btn-primary"><UserPlus size={16} /> खाते तयार करा</button>
-            </div>
-          </form>
+              <div>
+                <label className="block text-xs font-semibold text-emerald-700 mb-1.5 uppercase tracking-wider flex items-center gap-1">
+                  <Building2 size={13} /> हॉटेल / मेस / फर्मचे नाव *
+                </label>
+                <input value={form.hotelName} onChange={e => setForm({ ...form, hotelName: e.target.value })} className="input-modern border-emerald-300 focus:border-emerald-500" placeholder="उदा. हॉटेल जगदंब / मेस" required />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">{t('username')} *</label>
+                <input value={form.username} onChange={e => setForm({ ...form, username: e.target.value.toLowerCase().replace(/\s+/g, '_') })} className="input-modern" placeholder="उदा. hotel_jagdamb" required />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">{t('password')} *</label>
+                <PasswordInput value={form.password} onChange={v => setForm({ ...form, password: v })} placeholder={t('password')} required />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">
+                  {t('phone')} (१० अंकी मोबाईल नंबर)
+                </label>
+                <div className="relative">
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={form.phone}
+                    onChange={e => setForm({ ...form, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })}
+                    className="input-modern tracking-wider pr-14"
+                    placeholder="9876543210"
+                  />
+                  <span className="absolute right-3 top-2.5 text-[11px] font-bold text-slate-400">
+                    {form.phone.length}/10
+                  </span>
+                </div>
+                <p className="text-[10px] text-slate-400 mt-1">फक्त १० अंकी मोबाईल नंबर टाका.</p>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">
+                  गुगल लॉगिनसाठी Gmail (Google Login Email)
+                </label>
+                <input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} className="input-modern" placeholder="hotel@gmail.com" />
+                <p className="text-[10px] text-slate-400 mt-1">💡 हे Gmail नोंदवल्यास युजर एका क्लिकवर गुगलने लॉगिन करू शकेल.</p>
+              </div>
+              <div className="md:col-span-2">
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">डिलिव्हरी पत्ता / परिसर</label>
+                <input value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} className="input-modern" placeholder="उदा. भाजी मार्केटजवळ, स्टेशन रोड" />
+              </div>
+              <div className="md:col-span-2 flex gap-3 justify-end pt-2">
+                <button type="button" onClick={() => setShow(false)} className="px-5 py-2.5 rounded-xl border-2 border-slate-200 text-slate-500 font-semibold hover:bg-slate-50 transition-all text-sm">{t('cancel')}</button>
+                <button type="submit" className="btn-primary"><UserPlus size={16} /> खाते तयार करा</button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 
       {editingUser && (
-        <div className="glass-card rounded-2xl p-6 anim-scaleIn border-2 border-blue-400 bg-white/95 shadow-xl">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
-              <Edit3 size={18} className="text-blue-600" /> वापरकर्ता माहिती बदला / सुधारणा करा
-            </h3>
-            <button type="button" onClick={() => setEditingUser(null)} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors">
-              <X size={18} />
-            </button>
-          </div>
-
-          <form onSubmit={handleEditSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">{t('name')} *</label>
-              <input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} className="input-modern" required />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-emerald-700 mb-1.5 uppercase tracking-wider flex items-center gap-1">
-                <Building2 size={13} /> हॉटेल / मेस / फर्मचे नाव *
-              </label>
-              <input value={editForm.hotelName} onChange={e => setEditForm({ ...editForm, hotelName: e.target.value })} className="input-modern border-emerald-300 focus:border-emerald-500" required />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">{t('username')} (लॉगिन आयडी) *</label>
-              <input value={editForm.username} onChange={e => setEditForm({ ...editForm, username: e.target.value.toLowerCase().replace(/\s+/g, '_') })} className="input-modern" required />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">
-                {t('phone')} (१० अंकी मोबाईल नंबर)
-              </label>
-              <div className="relative">
-                <input
-                  type="tel"
-                  inputMode="numeric"
-                  maxLength={10}
-                  value={editForm.phone}
-                  onChange={e => setEditForm({ ...editForm, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })}
-                  className="input-modern tracking-wider pr-14"
-                  placeholder="9876543210"
-                />
-                <span className="absolute right-3 top-2.5 text-[11px] font-bold text-slate-400">
-                  {editForm.phone.length}/10
-                </span>
-              </div>
-              <p className="text-[10px] text-slate-400 mt-1">फक्त १० अंकी मोबाईल नंबर टाका.</p>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">
-                गुगल लॉगिनसाठी Gmail (Google Login Email)
-              </label>
-              <input type="email" value={editForm.email} onChange={e => setEditForm({ ...editForm, email: e.target.value })} className="input-modern" placeholder="hotel@gmail.com" />
-              <p className="text-[10px] text-slate-400 mt-1">💡 हे Gmail नोंदवल्यास युजर एका क्लिकवर गुगलने लॉगिन करू शकेल.</p>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">
-                नवीन पासवर्ड (बदलायचा असल्यास टाका)
-              </label>
-              <PasswordInput value={editForm.password} onChange={v => setEditForm({ ...editForm, password: v })} placeholder="पासवर्ड न बदलल्यास रिकामे ठेवा" />
-            </div>
-            <div className="md:col-span-2">
-              <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">डिलिव्हरी पत्ता / परिसर</label>
-              <input value={editForm.address} onChange={e => setEditForm({ ...editForm, address: e.target.value })} className="input-modern" placeholder="उदा. भाजी मार्केटजवळ, स्टेशन रोड" />
-            </div>
-            <div className="md:col-span-2 flex gap-3 justify-end pt-2">
-              <button type="button" onClick={() => setEditingUser(null)} className="px-5 py-2.5 rounded-xl border-2 border-slate-200 text-slate-500 font-semibold hover:bg-slate-50 transition-all text-sm">{t('cancel')}</button>
-              <button type="submit" disabled={editLoading} className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-sm shadow-md flex items-center gap-1.5 active:scale-95">
-                <CheckCircle size={16} /> {editLoading ? 'जतन करत आहे...' : 'माहिती जतन करा'}
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[90] flex items-center justify-center p-4 anim-fadeIn" onClick={() => setEditingUser(null)}>
+          <div className="bg-white rounded-3xl p-6 max-w-xl w-full shadow-2xl anim-scaleUp border border-slate-100 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
+                <Edit3 size={18} className="text-blue-600" /> वापरकर्ता माहिती बदला / सुधारणा करा
+              </h3>
+              <button type="button" onClick={() => setEditingUser(null)} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors">
+                <X size={18} />
               </button>
             </div>
-          </form>
+
+            <form onSubmit={handleEditSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">{t('name')} *</label>
+                <input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} className="input-modern" required />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-emerald-700 mb-1.5 uppercase tracking-wider flex items-center gap-1">
+                  <Building2 size={13} /> हॉटेल / मेस / फर्मचे नाव *
+                </label>
+                <input value={editForm.hotelName} onChange={e => setEditForm({ ...editForm, hotelName: e.target.value })} className="input-modern border-emerald-300 focus:border-emerald-500" required />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">{t('username')} (लॉगिन आयडी) *</label>
+                <input value={editForm.username} onChange={e => setEditForm({ ...editForm, username: e.target.value.toLowerCase().replace(/\s+/g, '_') })} className="input-modern" required />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">
+                  {t('phone')} (१० अंकी मोबाईल नंबर)
+                </label>
+                <div className="relative">
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={editForm.phone}
+                    onChange={e => setEditForm({ ...editForm, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })}
+                    className="input-modern tracking-wider pr-14"
+                    placeholder="9876543210"
+                  />
+                  <span className="absolute right-3 top-2.5 text-[11px] font-bold text-slate-400">
+                    {editForm.phone.length}/10
+                  </span>
+                </div>
+                <p className="text-[10px] text-slate-400 mt-1">फक्त १० अंकी मोबाईल नंबर टाका.</p>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">
+                  गुगल लॉगिनसाठी Gmail (Google Login Email)
+                </label>
+                <input type="email" value={editForm.email} onChange={e => setEditForm({ ...editForm, email: e.target.value })} className="input-modern" placeholder="hotel@gmail.com" />
+                <p className="text-[10px] text-slate-400 mt-1">💡 हे Gmail नोंदवल्यास युजर एका क्लिकवर गुगलने लॉगिन करू शकेल.</p>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">
+                  नवीन पासवर्ड (बदलायचा असल्यास टाका)
+                </label>
+                <PasswordInput value={editForm.password} onChange={v => setEditForm({ ...editForm, password: v })} placeholder="पासवर्ड न बदलल्यास रिकामे ठेवा" />
+              </div>
+              <div className="md:col-span-2">
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">डिलिव्हरी पत्ता / परिसर</label>
+                <input value={editForm.address} onChange={e => setEditForm({ ...editForm, address: e.target.value })} className="input-modern" placeholder="उदा. भाजी मार्केटजवळ, स्टेशन रोड" />
+              </div>
+              <div className="md:col-span-2 flex gap-3 justify-end pt-2">
+                <button type="button" onClick={() => setEditingUser(null)} className="px-5 py-2.5 rounded-xl border-2 border-slate-200 text-slate-500 font-semibold hover:bg-slate-50 transition-all text-sm">{t('cancel')}</button>
+                <button type="submit" disabled={editLoading} className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-sm shadow-md flex items-center gap-1.5 active:scale-95">
+                  <CheckCircle size={16} /> {editLoading ? 'जतन करत आहे...' : 'माहिती जतन करा'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 
       {passwordUserId && (
-        <div className="glass-card rounded-2xl p-6 anim-scaleIn border-l-4 border-emerald-400">
-          <h3 className="text-base font-bold text-slate-800 mb-4 flex items-center gap-2"><KeyRound size={16} className="text-emerald-500" /> {t('changePassword')}</h3>
-          <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-3 items-end max-w-xl">
-            <div>
-              <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">{t('newPassword')}</label>
-              <PasswordInput value={newUserPassword} onChange={setNewUserPassword} placeholder={t('newPassword')} required />
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[90] flex items-center justify-center p-4 anim-fadeIn" onClick={() => { setPasswordUserId(null); setNewUserPassword(''); }}>
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl anim-scaleUp border border-slate-100" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
+                <KeyRound size={16} className="text-emerald-500" /> {t('changePassword')}
+              </h3>
+              <button type="button" onClick={() => { setPasswordUserId(null); setNewUserPassword(''); }} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors">
+                <X size={18} />
+              </button>
             </div>
-            <div className="flex gap-2">
-              <button type="button" onClick={() => { setPasswordUserId(null); setNewUserPassword(''); }} className="px-4 py-2.5 rounded-xl border-2 border-slate-200 text-slate-500 font-semibold hover:bg-slate-50 transition-all text-sm">{t('cancel')}</button>
-              <button type="button" onClick={handleAdminPasswordChange} className="btn-primary"><KeyRound size={14} /> {t('changePassword')}</button>
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">{t('newPassword')}</label>
+                <PasswordInput value={newUserPassword} onChange={setNewUserPassword} placeholder={t('newPassword')} required />
+              </div>
+              <div className="flex gap-2 justify-end pt-2">
+                <button type="button" onClick={() => { setPasswordUserId(null); setNewUserPassword(''); }} className="px-4 py-2.5 rounded-xl border-2 border-slate-200 text-slate-500 font-semibold hover:bg-slate-50 transition-all text-sm">{t('cancel')}</button>
+                <button type="button" onClick={handleAdminPasswordChange} className="btn-primary"><KeyRound size={14} /> {t('changePassword')}</button>
+              </div>
             </div>
           </div>
         </div>
@@ -2347,11 +2441,12 @@ function ManageUsers({ users, onCreate, onUpdate, onDelete, onChangePassword, t,
 /* ================================================================
    ADMIN REPORTS — Orders / Accounting sections
    ================================================================ */
-function AdminReports({ orders, users, t, lang, onTogglePayment, navigate, onOpenInvoice, onOpenWhatsApp }: SharedProps & {
+function AdminReports({ orders, users = [], t, lang, onTogglePayment, navigate, onOpenInvoice, onOpenWhatsApp, showToast }: SharedProps & {
   users?: User[];
   onTogglePayment: (id: string) => void;
   onOpenInvoice?: (order: Order) => void;
   onOpenWhatsApp?: (order: Order) => void;
+  showToast?: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }) {
   const today = getTodayStr();
   const [fromDate, setFromDate] = useState(today);
@@ -2413,113 +2508,167 @@ function AdminReports({ orders, users, t, lang, onTogglePayment, navigate, onOpe
 
   const downloadPdf = async () => {
     try {
+      const now = new Date();
+      const day = String(now.getDate()).padStart(2, '0');
+      const month = String(now.getMonth() + 1).padStart(2, '0');
+      const year = now.getFullYear();
+      const downloadDateStr = `${day}-${month}-${year}`;
+      const downloadTimeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+
       const columns: ExportColumn[] = [
-        { key: 'order', label: 'Order #', width: 22, align: 'center' },
-        { key: 'date', label: 'Date', width: 18, align: 'center' },
-        { key: 'time', label: 'Time', width: 14, align: 'center' },
-        { key: 'customer', label: 'Customer', width: 26, align: 'left' },
-        { key: 'category', label: 'Category', width: 20, align: 'center' },
-        { key: 'item', label: 'Item Name', width: 40, align: 'left' },
-        { key: 'qty', label: 'Qty', width: 12, align: 'right' },
-        { key: 'unit', label: 'Unit', width: 10, align: 'center' },
-        { key: 'rate', label: 'Rate (₹)', width: 16, align: 'right' },
-        { key: 'amount', label: 'Amount (₹)', width: 18, align: 'right' },
-        { key: 'total', label: 'Order Total (₹)', width: 22, align: 'right' },
-        { key: 'payment', label: 'Payment', width: 16, align: 'center' },
+        { key: 'sr', label: lang === 'mr' ? 'अ.क्र.' : 'Sr No', width: 10, align: 'center' },
+        { key: 'order', label: lang === 'mr' ? 'ऑर्डर क्र.' : 'Order #', width: 18, align: 'center' },
+        { key: 'date', label: lang === 'mr' ? 'तारीख व वेळ' : 'Date & Time', width: 22, align: 'center' },
+        { key: 'customer', label: lang === 'mr' ? 'हॉटेल / ग्राहक नाव' : 'Customer Name', width: 35, align: 'left' },
+        { key: 'items', label: lang === 'mr' ? 'भाज्या व तपशील' : 'Items Details', width: 80, align: 'left' },
+        { key: 'totalQty', label: lang === 'mr' ? 'एकूण नग' : 'Total Qty', width: 16, align: 'center' },
+        { key: 'total', label: lang === 'mr' ? 'रक्कम (₹)' : 'Amount (₹)', width: 20, align: 'right' },
+        { key: 'payment', label: lang === 'mr' ? 'पेमेंट' : 'Payment', width: 18, align: 'center' },
+        { key: 'status', label: lang === 'mr' ? 'स्थिती' : 'Status', width: 18, align: 'center' },
       ];
 
-      const rows: ExportRow[] = [];
-      sortedFiltered.forEach(o => {
-        o.items.forEach((it, idx) => {
-          const cat = getItemCategory(it.itemId);
-          const catLabel = cat === 'vegetables' ? (lang === 'en' ? 'Veg' : t('vegetables')) : cat === 'englishVegetables' ? (lang === 'en' ? 'Eng Veg' : t('englishVegetables')) : (lang === 'en' ? 'Fruit' : t('fruits'));
-          const itemName = lang !== 'en' && it.name[lang] ? `${it.name[lang]} (${it.name.en})` : it.name.en;
+      const rows: ExportRow[] = sortedFiltered.map((o, idx) => {
+        const displayName = o.hotelName ? `${o.hotelName} (${o.userName})` : o.userName;
+        const itemsSummary = o.items.map(it => {
+          const name = it.name[lang] || it.name.en;
+          const unit = allProducts.find(p => p.id === it.itemId)?.unit || 'kg';
+          const unitStr = lang === 'mr' ? (unit === 'kg' ? 'कि.' : unit === 'bunch' ? 'जुडी' : unit === 'piece' ? 'नग' : unit) : unit;
+          return `${name}: ${it.quantity} ${unitStr}${it.price > 0 ? ` (@₹${it.price})` : ''}`;
+        }).join(', ');
+        const totalQty = o.items.reduce((s, it) => s + it.quantity, 0);
 
-          rows.push({
-            order: idx === 0 ? o.id : '',
-            date: idx === 0 ? formatDate(o.date) : '',
-            time: idx === 0 ? new Date(o.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '',
-            customer: idx === 0 ? o.userName : '',
-            category: catLabel,
-            item: itemName,
-            qty: it.quantity,
-            unit: allProducts.find(p => p.id === it.itemId)?.unit || 'kg',
-            rate: it.price > 0 ? it.price.toLocaleString('en-IN') : '—',
-            amount: it.total > 0 ? it.total.toLocaleString('en-IN') : '—',
-            total: idx === 0 ? o.totalAmount.toLocaleString('en-IN') : '',
-            payment: idx === 0 ? (o.paymentStatus === 'paid' ? 'Paid' : 'Unpaid') : '',
-          });
-        });
+        return {
+          sr: idx + 1,
+          order: o.id,
+          date: `${formatDate(o.date)}\n${new Date(o.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`,
+          customer: displayName,
+          items: itemsSummary,
+          totalQty,
+          total: o.totalAmount.toLocaleString('en-IN'),
+          payment: o.paymentStatus === 'paid' ? (lang === 'mr' ? 'जमा' : 'Paid') : (lang === 'mr' ? 'बाकी' : 'Unpaid'),
+          status: o.status === 'approved' ? (lang === 'mr' ? 'मंजूर' : 'Approved') : o.status === 'rejected' ? (lang === 'mr' ? 'नाकारली' : 'Rejected') : (lang === 'mr' ? 'पेंडिंग' : 'Pending'),
+        };
       });
 
-      const lbl = reportType === 'today' ? 'Today\'s Report' : reportType === 'all' ? 'All Orders Report' : `Date Range: ${formatDate(fromDate)} to ${formatDate(toDate)}`;
-      const userLabel = selectedUser !== 'all' ? '  |  Customer: ' + (uniqueUsers.find(u => u[0] === selectedUser)?.[1] || '') : '';
+      const lbl = reportType === 'today' ? (lang === 'mr' ? 'आजचा विक्री अहवाल' : 'Today\'s Report') : reportType === 'all' ? (lang === 'mr' ? 'सर्व ऑर्डर्स अहवाल' : 'All Orders Report') : (lang === 'mr' ? `दिनांक: ${formatDate(fromDate)} ते ${formatDate(toDate)}` : `Date Range: ${formatDate(fromDate)} to ${formatDate(toDate)}`);
+      const userLabel = selectedUser !== 'all' ? (lang === 'mr' ? '  |  ग्राहक: ' : '  |  Customer: ') + (uniqueUsers.find(u => u[0] === selectedUser)?.[1] || '') : '';
 
       await generatePdfReport({
         title: lbl,
-        subtitle: userLabel.replace(/^\s*\|\s*/,''),
-        meta: `Generated: ${formatDate(getTodayStr())}  |  Time: ${fromTime} - ${toTime}  |  Status: ${t(payFilter)}  |  Orders: ${filtered.length}  |  Total: ₹${total.toLocaleString('en-IN')}  |  Paid: ₹${paidAmt.toLocaleString('en-IN')}  |  Pending: ₹${unpaidAmt.toLocaleString('en-IN')}`,
+        subtitle: userLabel.replace(/^\s*\|\s*/, ''),
+        meta: `डाऊनलोड दिनांक: ${day}/${month}/${year} (${downloadTimeStr})  |  वेळ: ${fromTime} - ${toTime}  |  पेमेंट: ${t(payFilter)}  |  एकूण ऑर्डर्स: ${filtered.length}  |  एकूण बिल: ₹${total.toLocaleString('en-IN')}  |  जमा: ₹${paidAmt.toLocaleString('en-IN')}  |  बाकी: ₹${unpaidAmt.toLocaleString('en-IN')}`,
         lang: lang as Language,
-        kpis: [['Total Orders', filtered.length], ['Grand Total', total], ['Collected', paidAmt], ['Pending', unpaidAmt]],
+        kpis: [
+          [lang === 'mr' ? 'एकूण ऑर्डर्स' : 'Total Orders', filtered.length],
+          [lang === 'mr' ? 'एकूण बिल रक्कम' : 'Grand Total', total],
+          [lang === 'mr' ? 'जमा रक्कम' : 'Collected', paidAmt],
+          [lang === 'mr' ? 'बाकी रक्कम' : 'Pending', unpaidAmt]
+        ],
         columns,
         rows,
-        fileName: 'vaibhav-report.pdf',
+        grandTotal: total,
+        paidTotal: paidAmt,
+        unpaidTotal: unpaidAmt,
+        fileName: `vaibhav-sales-report-${downloadDateStr}.pdf`,
       });
     } catch (e) {
       console.error('PDF error:', e);
-      alert(`PDF download failed: ${e instanceof Error ? e.message : 'Unknown error'}`);
+      showToast(`PDF download failed: ${e instanceof Error ? e.message : 'Unknown error'}`, 'error');
     }
   };
 
   const downloadExcel = async () => {
     try {
+      const now = new Date();
+      const day = String(now.getDate()).padStart(2, '0');
+      const month = String(now.getMonth() + 1).padStart(2, '0');
+      const year = now.getFullYear();
+      const downloadDateStr = `${day}-${month}-${year}`;
+      const downloadTimeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+
       const titleRows: (string | number)[][] = [
-        ['VAIBHAV FRUIT & VEGETABLE SUPPLIER'],
-        ['Report: ' + (reportType === 'today' ? 'Today' : reportType === 'all' ? 'All Orders' : formatDate(fromDate) + ' to ' + formatDate(toDate)) + (selectedUser !== 'all' ? ' - ' + (uniqueUsers.find(u => u[0] === selectedUser)?.[1] || '') : '')],
-        ['Generated: ' + formatDate(getTodayStr()) + '   Time Window: ' + fromTime + ' - ' + toTime + '   Status: ' + t(payFilter)],
+        ['वैभव फ्रुट & व्हेजीटेबल सप्लायर, मानवत'],
+        ['मो. ९८२२८५१४१० / ९४२२८७७५४३  |  हॉटेल, मेस व खानावळींसाठी ताज्या भाजीपाल्याचे विक्रेते'],
+        ['अहवाल / रिपोर्ट: ' + (reportType === 'today' ? 'आजचा रिपोर्ट (' + formatDate(getTodayStr()) + ')' : reportType === 'all' ? 'सर्व ऑर्डर्स अहवाल' : 'दिनांक: ' + formatDate(fromDate) + ' ते ' + formatDate(toDate)) + (selectedUser !== 'all' ? '  |  ग्राहक: ' + (uniqueUsers.find(u => u[0] === selectedUser)?.[1] || '') : '')],
+        [`डाऊनलोड दिनांक: ${day}/${month}/${year}   वेळ: ${downloadTimeStr}   पेमेंट फिल्टर: ${payFilter === 'paid' ? 'फक्त जमा' : payFilter === 'unpaid' ? 'फक्त बाकी' : 'सर्व'}`],
         [],
-        ['--- SUMMARY KPI ---'],
-        ['Total Orders', filtered.length, '', 'Grand Total', 'Rs. ' + total.toLocaleString(), '', 'Total Collected', 'Rs. ' + paidAmt.toLocaleString(), '', 'Total Pending', 'Rs. ' + unpaidAmt.toLocaleString()],
-        [t('vegetables'), 'Rs. ' + catTotals.vegetables.toLocaleString(), '', t('englishVegetables'), 'Rs. ' + catTotals.englishVegetables.toLocaleString(), '', t('fruits'), 'Rs. ' + catTotals.fruits.toLocaleString()],
+        ['--- सारांश (SUMMARY OVERVIEW) ---'],
+        ['एकूण ऑर्डर्स', filtered.length, '', 'एकूण बिल रक्कम (₹)', total, '', 'जमा रक्कम (₹)', paidAmt, '', 'बाकी रक्कम (₹)', unpaidAmt],
+        ['भाजीपाला विक्री', catTotals.vegetables, '', 'इंग्रजी भाज्या विक्री', catTotals.englishVegetables, '', 'फळे विक्री', catTotals.fruits],
         [],
       ];
 
-      const headerLabels = ['Order #', 'Date', 'Time', 'Customer Name', 'Category', 'Item Name (' + (lang === 'mr' ? 'मराठी' : lang === 'hi' ? 'हिंदी' : 'EN') + ')', 'Quantity', 'Unit', 'Rate (₹)', 'Amount (₹)', 'Order Total (₹)', 'Payment Status'];
+      const headerLabels = [
+        'अ.क्र.',
+        'ऑर्डर क्र.',
+        'तारीख',
+        'वेळ',
+        'हॉटेल / ग्राहक नाव',
+        'मोबाईल नं.',
+        'भाज्या व मालाचा तपशील',
+        'एकूण प्रमाण (नग/कि.)',
+        'बिल रक्कम (₹)',
+        'पेमेंट स्थिती',
+        'ऑर्डर स्थिती'
+      ];
 
-      const data: (string | number)[][] = [];
-      sortedFiltered.forEach(o => {
-        o.items.forEach((it, idx) => {
-          const cat = getItemCategory(it.itemId);
-          const catLabel = cat === 'vegetables' ? t('vegetables') : cat === 'englishVegetables' ? t('englishVegetables') : t('fruits');
-          data.push([
-            idx === 0 ? o.id : '', idx === 0 ? formatDate(o.date) : '',
-            idx === 0 ? new Date(o.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '',
-            idx === 0 ? o.userName : '', catLabel, it.name[lang] || it.name.en, it.quantity,
-            allProducts.find(p => p.id === it.itemId)?.unit || 'kg',
-            it.price > 0 ? it.price : 0, it.total > 0 ? it.total : 0,
-            idx === 0 ? o.totalAmount : 0,
-            idx === 0 ? (o.paymentStatus === 'paid' ? 'Paid' : 'Unpaid') : '',
-          ]);
-        });
+      const data: (string | number)[][] = sortedFiltered.map((o, idx) => {
+        const custObj = users.find(u => u.id === o.userId);
+        const displayName = o.hotelName ? `${o.hotelName} (${o.userName})` : o.userName;
+        const phone = custObj?.phone || o.userPhone || '—';
+        const itemsSummary = o.items.map(it => {
+          const name = it.name[lang] || it.name.en;
+          const unit = allProducts.find(p => p.id === it.itemId)?.unit || 'kg';
+          const unitStr = lang === 'mr' ? (unit === 'kg' ? 'कि.' : unit === 'bunch' ? 'जुडी' : unit === 'piece' ? 'नग' : unit) : unit;
+          return `${name}: ${it.quantity} ${unitStr}${it.price > 0 ? ` (₹${it.price})` : ''}`;
+        }).join('; ');
+        const totalQty = o.items.reduce((s, it) => s + it.quantity, 0);
+
+        return [
+          idx + 1,
+          o.id,
+          formatDate(o.date),
+          new Date(o.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+          displayName,
+          phone,
+          itemsSummary,
+          totalQty,
+          o.totalAmount,
+          o.paymentStatus === 'paid' ? '✅ जमा' : '❌ बाकी',
+          o.status === 'approved' ? 'मंजूर' : o.status === 'rejected' ? 'नाकारली' : 'पेंडिंग',
+        ];
       });
 
-      data.push([]);
-      data.push(['', '', '', '', '', '', '', 'GRAND TOTAL:', '', total, total, '']);
-      data.push(['', '', '', '', '', '', '', 'TOTAL COLLECTED:', '', paidAmt, paidAmt, '']);
-      data.push(['', '', '', '', '', '', '', 'TOTAL PENDING:', '', unpaidAmt, unpaidAmt, '']);
+      data.push([
+        '',
+        '',
+        '',
+        '',
+        'एकूण (GRAND TOTAL):',
+        '',
+        '',
+        '',
+        total,
+        `जमा: ₹${paidAmt}`,
+        `बाकी: ₹${unpaidAmt}`
+      ]);
 
       await generateExcelReport({
-        sheetName: 'Admin Report',
+        sheetName: 'विक्री अहवाल',
         titleRows,
         headerLabels,
         dataRows: data,
-        summaryFooter: [['TOTAL:', total], ['PAID:', paidAmt], ['PENDING:', unpaidAmt]],
-        columnWidths: [16, 12, 10, 22, 16, 30, 10, 8, 12, 14, 16, 14],
-        fileName: 'vaibhav-report.xlsx',
+        summaryFooter: [
+          ['एकूण बिल रक्कम (GRAND TOTAL):', total],
+          ['जमा रक्कम (COLLECTED):', paidAmt],
+          ['बाकी रक्कम (PENDING):', unpaidAmt],
+        ],
+        columnWidths: [8, 16, 14, 12, 28, 16, 45, 16, 16, 16, 16],
+        fileName: `vaibhav-sales-report-${downloadDateStr}.xlsx`,
       });
     } catch (e) {
       console.error('Excel error:', e);
-      alert(`Excel download failed: ${e instanceof Error ? e.message : 'Unknown error'}`);
+      showToast(`Excel download failed: ${e instanceof Error ? e.message : 'Unknown error'}`, 'error');
     }
   };
 
@@ -2763,15 +2912,11 @@ function AdminReports({ orders, users, t, lang, onTogglePayment, navigate, onOpe
 /* ================================================================
    PROFILE PAGE — Edit Profile + Change Password
    ================================================================ */
-function ProfilePage({ user, t, lang = 'mr', navigate, onChangePassword, onUpdateProfile, showToast, onOpenShortcutModal, isInstallable, isInstalled, onTriggerInstall }: {
+function ProfilePage({ user, t, lang = 'mr', navigate, onChangePassword, onUpdateProfile, showToast }: {
   user: User; t: (k: string) => string; lang?: Language; navigate: (tab: string) => void;
   onChangePassword: (userId: string, oldPw: string, newPw: string) => boolean;
   onUpdateProfile: (userId: string, data: { name?: string; username?: string; phone?: string; email?: string; hotelName?: string; address?: string }) => void;
   showToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
-  onOpenShortcutModal?: () => void;
-  isInstallable?: boolean;
-  isInstalled?: boolean;
-  onTriggerInstall?: () => Promise<boolean>;
 }) {
   const [currentPw, setCurrentPw] = useState('');
   const [newPw, setNewPw] = useState('');
@@ -2953,39 +3098,6 @@ function ProfilePage({ user, t, lang = 'mr', navigate, onChangePassword, onUpdat
           </button>
         </form>
       </div>
-
-      {/* Android Shortcut Card */}
-      <div className="glass-card rounded-2xl p-6 anim-fadeUp border border-emerald-200/80 bg-gradient-to-br from-white/95 to-emerald-50/40">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h3 className="text-base font-bold text-slate-800 mb-1 flex items-center gap-2">
-              <Smartphone size={18} className="text-emerald-600" />
-              {lang === 'mr' ? 'Android मोबाईलवर ॲप शॉर्टकट' : 'Android Mobile Shortcut'}
-            </h3>
-            <p className="text-xs text-slate-600 leading-relaxed max-w-xl mb-3">
-              {lang === 'mr'
-                ? 'तुमच्या मोबाईल स्क्रीनवर Freshvegekart चे ॲप आयकॉन बनवा. एका क्लिकवर थेट साइट उघडेल आणि खरेदी करणे सोपे होईल.'
-                : 'Add a Freshvegekart shortcut icon to your phone home screen to open the app with a single click.'}
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                if (isInstallable && onTriggerInstall) onTriggerInstall();
-                else if (onOpenShortcutModal) onOpenShortcutModal();
-              }}
-              className="btn-primary text-xs py-2.5 px-4 flex items-center gap-2 active:scale-95 shadow-md shadow-emerald-600/20"
-            >
-              <Smartphone size={16} />
-              {isInstalled
-                ? (lang === 'mr' ? 'ॲप इन्स्टॉल आहे (मार्गदर्शक पुन्हा पहा)' : 'Installed (View Guide)')
-                : (lang === 'mr' ? '📲 मोबाईल स्क्रीनवर शॉर्टकट जोडा' : '📲 Add Shortcut to Home Screen')}
-            </button>
-          </div>
-          <div className="hidden sm:flex w-16 h-16 rounded-2xl bg-emerald-100/80 border border-emerald-200 items-center justify-center text-3xl shadow-sm">
-            🥬
-          </div>
-        </div>
-      </div>
     </div>
   );
 }
@@ -2993,14 +3105,10 @@ function ProfilePage({ user, t, lang = 'mr', navigate, onChangePassword, onUpdat
 /* ================================================================
    USER DASHBOARD
    ================================================================ */
-function UserDash({ orders, currentUser, t, lang, navigate, onOpenInvoice, onOpenWhatsApp, isInstallable, isInstalled, onOpenShortcutModal, onTriggerInstall }: SharedProps & {
+function UserDash({ orders, currentUser, t, lang, navigate, onOpenInvoice, onOpenWhatsApp }: SharedProps & {
   currentUser: User;
   onOpenInvoice?: (order: Order) => void;
   onOpenWhatsApp?: (order: Order) => void;
-  isInstallable?: boolean;
-  isInstalled?: boolean;
-  onOpenShortcutModal?: () => void;
-  onTriggerInstall?: () => Promise<boolean>;
 }) {
   const my = orders.filter(o => o.userId === currentUser.id);
   const totalSpent = my.filter(o => o.status === 'approved').reduce((s, o) => s + o.totalAmount, 0);
@@ -3011,15 +3119,6 @@ function UserDash({ orders, currentUser, t, lang, navigate, onOpenInvoice, onOpe
   return (
     <div className="space-y-6">
       <PageTitle icon={<Sparkles size={20} />} title={t('dashboard')} />
-
-      {!isInstalled && onOpenShortcutModal && (
-        <AndroidShortcutBanner
-          lang={lang}
-          onOpenGuide={onOpenShortcutModal}
-          onInstall={onTriggerInstall}
-          isInstallable={isInstallable}
-        />
-      )}
 
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-emerald-600 via-green-600 to-teal-600 p-6 md:p-8 text-white shadow-xl shadow-emerald-500/15 anim-fadeUp">
         <div className="absolute top-0 right-0 w-64 h-64 bg-white/5 rounded-full -translate-y-1/2 translate-x-1/3" />
@@ -3082,7 +3181,7 @@ function UserDash({ orders, currentUser, t, lang, navigate, onOpenInvoice, onOpe
                       type="button"
                       onClick={(e) => { e.stopPropagation(); onOpenInvoice(o); }}
                       className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[10px] font-bold border border-emerald-200 transition-all flex items-center gap-0.5 active:scale-95"
-                      title="मराठी बिल पहा"
+                      title="मराठी बिल"
                     >
                       <FileText size={11} /> {lang === 'mr' ? 'बिल' : 'Bill'}
                     </button>
@@ -3121,9 +3220,10 @@ interface NewOrderProps {
   onRemove: (id: string) => void;
   onPlaceOrder: () => void;
   productsCatalog?: VegetableItem[];
+  shopSettings?: ShopSettings;
 }
 
-function NewOrder({ lang, t, onAddToCart, cart, navigate, onUpdateQty, onSetQty, onRemove, onPlaceOrder, productsCatalog }: NewOrderProps) {
+function NewOrder({ lang, t, onAddToCart, cart, navigate, onUpdateQty, onSetQty, onRemove, onPlaceOrder, productsCatalog, shopSettings }: NewOrderProps) {
   const [cat, setCat] = useState<'vegetables' | 'englishVegetables' | 'fruits'>('vegetables');
   const [search, setSearch] = useState('');
   const [qtyInputs, setQtyInputs] = useState<Record<string, string>>({});
@@ -3157,7 +3257,7 @@ function NewOrder({ lang, t, onAddToCart, cart, navigate, onUpdateQty, onSetQty,
     return c ? c.quantity : 0;
   };
 
-  const orderOpen = isOrderWindowOpen();
+  const orderOpen = isOrderWindowOpen(shopSettings);
 
   return (
     <div className="space-y-6">
@@ -3165,23 +3265,29 @@ function NewOrder({ lang, t, onAddToCart, cart, navigate, onUpdateQty, onSetQty,
 
       {/* Order Window Status Banner */}
       {!orderOpen && (
-        <div className="glass-card rounded-2xl p-4 border-l-4 border-rose-400 anim-fadeUp bg-rose-50/50">
+        <div className="glass-card rounded-2xl p-4 border-l-4 border-rose-500 anim-fadeUp bg-rose-50/70 border border-rose-200 shadow-sm">
           <div className="flex items-center gap-3">
             <span className="text-2xl">⏰</span>
             <div className="flex-1">
-              <p className="text-sm font-bold text-rose-700">
-                {lang === 'mr' ? 'ऑर्डर बंद आहे' : lang === 'hi' ? 'ऑर्डर बंद है' : 'Ordering Closed'}
+              <p className="text-sm font-bold text-rose-800">
+                {lang === 'mr' ? 'ऑर्डर स्वीकारणे सध्या बंद आहे' : lang === 'hi' ? 'ऑर्डर स्वीकारना अभी बंद है' : 'Ordering Currently Closed'}
               </p>
-              <p className="text-xs text-slate-600">{getOrderWindowMessage(lang as Language)}</p>
+              <p className="text-xs text-slate-700 font-medium mt-0.5">
+                {getOrderWindowMessage(lang as Language, shopSettings)}
+              </p>
             </div>
           </div>
         </div>
       )}
       {orderOpen && (
-        <div className="glass-card rounded-2xl p-3 border-l-4 border-emerald-400 anim-fadeUp bg-emerald-50/40">
-          <p className="text-xs font-bold text-emerald-700 flex items-center gap-2">
+        <div className="glass-card rounded-2xl p-3 border-l-4 border-emerald-500 anim-fadeUp bg-emerald-50/60 border border-emerald-200 shadow-2xs">
+          <p className="text-xs font-bold text-emerald-800 flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            {lang === 'mr' ? 'ऑर्डर उघडे आहे — रात्री ११:५९ पर्यंत ऑर्डर द्या' : lang === 'hi' ? 'ऑर्डर खुला है — रात्रि ११:५९ तक ऑर्डर करें' : 'Orders Open — until 11:59 PM'}
+            {lang === 'mr'
+              ? `ऑर्डर चालू आहे — ${formatTime12h(shopSettings?.orderTimeLock?.endTime || '23:59', lang)} पर्यंत स्वीकारली जाईल`
+              : lang === 'hi'
+              ? `ऑर्डर खुला है — ${formatTime12h(shopSettings?.orderTimeLock?.endTime || '23:59', lang)} तक स्वीकार किया जाएगा`
+              : `Orders Open — accepting until ${formatTime12h(shopSettings?.orderTimeLock?.endTime || '23:59', lang)}`}
           </p>
         </div>
       )}
@@ -3469,10 +3575,11 @@ function MyPayments({ orders, currentUser, t, lang, navigate }: SharedProps & { 
 /* ================================================================
    USER REPORTS — Orders / Accounting sections
    ================================================================ */
-function UserReports({ orders, currentUser, t, lang, navigate, onOpenInvoice, onOpenWhatsApp }: SharedProps & {
+function UserReports({ orders, currentUser, t, lang, navigate, onOpenInvoice, onOpenWhatsApp, showToast }: SharedProps & {
   currentUser: User;
   onOpenInvoice?: (order: Order) => void;
   onOpenWhatsApp?: (order: Order) => void;
+  showToast?: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }) {
   const allMyOrders = orders.filter(o => o.userId === currentUser.id);
   const today = getTodayStr();
@@ -3513,53 +3620,57 @@ function UserReports({ orders, currentUser, t, lang, navigate, onOpenInvoice, on
   const downloadPdf = async () => {
     try {
       const columns: ExportColumn[] = [
-        { key: 'order', label: 'Order #', width: 22, align: 'center' },
-        { key: 'date', label: 'Date', width: 18, align: 'center' },
-        { key: 'time', label: 'Time', width: 14, align: 'center' },
-        { key: 'category', label: 'Category', width: 20, align: 'center' },
-        { key: 'item', label: 'Item Name', width: 44, align: 'left' },
-        { key: 'qty', label: 'Qty', width: 12, align: 'right' },
-        { key: 'unit', label: 'Unit', width: 10, align: 'center' },
-        { key: 'rate', label: 'Rate (₹)', width: 16, align: 'right' },
-        { key: 'amount', label: 'Amount (₹)', width: 18, align: 'right' },
-        { key: 'total', label: 'Order Total (₹)', width: 22, align: 'right' },
-        { key: 'payment', label: 'Payment', width: 16, align: 'center' },
+        { key: 'sr', label: lang === 'mr' ? 'अ.क्र.' : 'Sr No', width: 10, align: 'center' },
+        { key: 'order', label: lang === 'mr' ? 'ऑर्डर क्र.' : 'Order #', width: 18, align: 'center' },
+        { key: 'date', label: lang === 'mr' ? 'तारीख व वेळ' : 'Date & Time', width: 22, align: 'center' },
+        { key: 'items', label: lang === 'mr' ? 'भाज्या व तपशील' : 'Items Details', width: 85, align: 'left' },
+        { key: 'totalQty', label: lang === 'mr' ? 'एकूण नग' : 'Total Qty', width: 16, align: 'center' },
+        { key: 'total', label: lang === 'mr' ? 'रक्कम (₹)' : 'Amount (₹)', width: 20, align: 'right' },
+        { key: 'payment', label: lang === 'mr' ? 'पेमेंट' : 'Payment', width: 18, align: 'center' },
+        { key: 'status', label: lang === 'mr' ? 'स्थिती' : 'Status', width: 18, align: 'center' },
       ];
 
-      const rows: ExportRow[] = [];
-      [...filtered].sort((a, b) => b.createdAt - a.createdAt).forEach(o => {
-        o.items.forEach((it, idx) => {
-          const cat = getItemCategory(it.itemId);
-          const catLabel = cat === 'vegetables' ? (lang === 'en' ? 'Veg' : t('vegetables')) : cat === 'englishVegetables' ? (lang === 'en' ? 'Eng Veg' : t('englishVegetables')) : (lang === 'en' ? 'Fruit' : t('fruits'));
-          const itemName = lang !== 'en' && it.name[lang] ? `${it.name[lang]} (${it.name.en})` : it.name.en;
+      const rows: ExportRow[] = [...filtered].sort((a, b) => b.createdAt - a.createdAt).map((o, idx) => {
+        const itemsSummary = o.items.map(it => {
+          const name = it.name[lang] || it.name.en;
+          const unit = allProducts.find(p => p.id === it.itemId)?.unit || 'kg';
+          const unitStr = lang === 'mr' ? (unit === 'kg' ? 'कि.' : unit === 'bunch' ? 'जुडी' : unit === 'piece' ? 'नग' : unit) : unit;
+          return `${name}: ${it.quantity} ${unitStr}${it.price > 0 ? ` (@₹${it.price})` : ''}`;
+        }).join(', ');
+        const totalQty = o.items.reduce((s, it) => s + it.quantity, 0);
 
-          rows.push({
-            order: idx === 0 ? o.id : '',
-            date: idx === 0 ? formatDate(o.date) : '',
-            time: idx === 0 ? new Date(o.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '',
-            category: catLabel,
-            item: itemName,
-            qty: it.quantity,
-            unit: allProducts.find(p => p.id === it.itemId)?.unit || 'kg',
-            rate: it.price > 0 ? it.price.toLocaleString('en-IN') : '—',
-            amount: it.total > 0 ? it.total.toLocaleString('en-IN') : '—',
-            total: idx === 0 ? o.totalAmount.toLocaleString('en-IN') : '',
-            payment: idx === 0 ? (o.paymentStatus === 'paid' ? 'Paid' : 'Unpaid') : '',
-          });
-        });
+        return {
+          sr: idx + 1,
+          order: o.id,
+          date: `${formatDate(o.date)}\n${new Date(o.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`,
+          items: itemsSummary,
+          totalQty,
+          total: o.totalAmount.toLocaleString('en-IN'),
+          payment: o.paymentStatus === 'paid' ? (lang === 'mr' ? 'जमा' : 'Paid') : (lang === 'mr' ? 'बाकी' : 'Unpaid'),
+          status: o.status === 'approved' ? (lang === 'mr' ? 'मंजूर' : 'Approved') : o.status === 'rejected' ? (lang === 'mr' ? 'नाकारली' : 'Rejected') : (lang === 'mr' ? 'पेंडिंग' : 'Pending'),
+        };
       });
 
-      const lbl = reportType === 'today' ? 'Today' : reportType === 'all' ? 'All Time' : `Date Range: ${formatDate(fromDate)} to ${formatDate(toDate)}`;
+      const lbl = reportType === 'today' ? (lang === 'mr' ? 'आजचा खरेदी अहवाल' : 'Today\'s Orders') : reportType === 'all' ? (lang === 'mr' ? 'सर्व खरेदी अहवाल' : 'All Orders') : (lang === 'mr' ? `दिनांक: ${formatDate(fromDate)} ते ${formatDate(toDate)}` : `Date Range: ${formatDate(fromDate)} to ${formatDate(toDate)}`);
+      const userDisplayName = currentUser.hotelName ? `${currentUser.hotelName} (${currentUser.name})` : currentUser.name;
 
       await generatePdfReport({
-        title: `${currentUser.name} — Customer Statement`,
+        title: `${userDisplayName} — ग्राहक खाते अहवाल`,
         subtitle: lbl,
-        meta: `Generated: ${formatDate(getTodayStr())}  |  Time: ${fromTime} - ${toTime}  |  Status: ${t(payFilter)}  |  Orders: ${filtered.length}  |  Total: ₹${total.toLocaleString('en-IN')}  |  Paid: ₹${paidAmt.toLocaleString('en-IN')}  |  Pending: ₹${unpaidAmt.toLocaleString('en-IN')}`,
+        meta: `तारीख: ${formatDate(getTodayStr())}  |  वेळ: ${fromTime} - ${toTime}  |  पेमेंट: ${t(payFilter)}  |  एकूण ऑर्डर्स: ${filtered.length}  |  एकूण खरेदी: ₹${total.toLocaleString('en-IN')}  |  जमा: ₹${paidAmt.toLocaleString('en-IN')}  |  बाकी: ₹${unpaidAmt.toLocaleString('en-IN')}`,
         lang: lang as Language,
-        kpis: [['Total Orders', filtered.length], ['Grand Total', total], ['Paid', paidAmt], ['Pending Due', unpaidAmt]],
+        kpis: [
+          [lang === 'mr' ? 'एकूण ऑर्डर्स' : 'Total Orders', filtered.length],
+          [lang === 'mr' ? 'एकूण बिल रक्कम' : 'Grand Total', total],
+          [lang === 'mr' ? 'जमा रक्कम' : 'Total Paid', paidAmt],
+          [lang === 'mr' ? 'बाकी रक्कम' : 'Pending Due', unpaidAmt]
+        ],
         columns,
         rows,
-        fileName: 'my-report.pdf',
+        grandTotal: total,
+        paidTotal: paidAmt,
+        unpaidTotal: unpaidAmt,
+        fileName: 'my-purchase-report.pdf',
       });
     } catch (e) {
       console.error('PDF Error:', e);
@@ -3569,53 +3680,81 @@ function UserReports({ orders, currentUser, t, lang, navigate, onOpenInvoice, on
 
   const downloadExcel = async () => {
     try {
+      const userDisplayName = currentUser.hotelName ? `${currentUser.hotelName} (${currentUser.name})` : currentUser.name;
       const titleRows: (string | number)[][] = [
-        ['VAIBHAV FRUIT & VEGETABLE SUPPLIER'],
-        [`Customer: ${currentUser.name} (@${currentUser.username})`],
-        ['Report: ' + (reportType === 'today' ? 'Today' : reportType === 'all' ? 'All Orders' : formatDate(fromDate) + ' to ' + formatDate(toDate))],
-        ['Generated: ' + formatDate(getTodayStr()) + '   Time Window: ' + fromTime + ' - ' + toTime + '   Status: ' + t(payFilter)],
+        ['वैभव फ्रुट & व्हेजीटेबल सप्लायर, मानवत'],
+        ['मो. ९८२२८५१४१० / ९४२२८७७५४३  |  हॉटेल, मेस व खानावळींसाठी ताज्या भाजीपाल्याचे विक्रेते'],
+        [`ग्राहक / हॉटेल नाव: ${userDisplayName}  (मो. ${currentUser.phone || '—'})`],
+        ['अहवाल: ' + (reportType === 'today' ? 'आजचा अहवाल (' + formatDate(getTodayStr()) + ')' : reportType === 'all' ? 'सर्व ऑर्डर्स' : 'दिनांक: ' + formatDate(fromDate) + ' ते ' + formatDate(toDate))],
+        ['तयार केल्याची तारीख: ' + formatDate(getTodayStr()) + '   वेळ: ' + fromTime + ' ते ' + toTime + '   पेमेंट: ' + (payFilter === 'paid' ? 'फक्त जमा' : payFilter === 'unpaid' ? 'फक्त बाकी' : 'सर्व')],
         [],
-        ['--- SUMMARY KPI ---'],
-        ['Total Orders', filtered.length, '', 'Grand Total', 'Rs. ' + total.toLocaleString(), '', 'Total Paid', 'Rs. ' + paidAmt.toLocaleString(), '', 'Total Pending', 'Rs. ' + unpaidAmt.toLocaleString()],
-        [t('vegetables'), 'Rs. ' + catTotals.vegetables.toLocaleString(), '', t('englishVegetables'), 'Rs. ' + catTotals.englishVegetables.toLocaleString(), '', t('fruits'), 'Rs. ' + catTotals.fruits.toLocaleString()],
+        ['--- सारांश (SUMMARY OVERVIEW) ---'],
+        ['एकूण ऑर्डर्स', filtered.length, '', 'एकूण बिल रक्कम (₹)', total, '', 'जमा रक्कम (₹)', paidAmt, '', 'बाकी रक्कम (₹)', unpaidAmt],
+        ['भाजीपाला खरेदी', catTotals.vegetables, '', 'इंग्रजी भाज्या खरेदी', catTotals.englishVegetables, '', 'फळे खरेदी', catTotals.fruits],
         [],
       ];
 
-      const headerLabels = ['Order #', 'Date', 'Time', 'Category', 'Item Name (' + (lang === 'mr' ? 'मराठी' : lang === 'hi' ? 'हिंदी' : 'EN') + ')', 'Quantity', 'Unit', 'Rate (₹)', 'Amount (₹)', 'Order Total (₹)', 'Payment Status'];
+      const headerLabels = [
+        'अ.क्र.',
+        'ऑर्डर क्र.',
+        'तारीख',
+        'वेळ',
+        'भाज्या व मालाचा तपशील',
+        'एकूण प्रमाण (नग/कि.)',
+        'बिल रक्कम (₹)',
+        'पेमेंट स्थिती',
+        'ऑर्डर स्थिती'
+      ];
 
-      const data: (string | number)[][] = [];
-      [...filtered].sort((a, b) => b.createdAt - a.createdAt).forEach(o => {
-        o.items.forEach((it, idx) => {
-          const cat = getItemCategory(it.itemId);
-          const catLabel = cat === 'vegetables' ? t('vegetables') : cat === 'englishVegetables' ? t('englishVegetables') : t('fruits');
-          data.push([
-            idx === 0 ? o.id : '', idx === 0 ? formatDate(o.date) : '',
-            idx === 0 ? new Date(o.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '',
-            catLabel, it.name[lang] || it.name.en, it.quantity,
-            allProducts.find(p => p.id === it.itemId)?.unit || 'kg',
-            it.price > 0 ? it.price : 0, it.total > 0 ? it.total : 0,
-            idx === 0 ? o.totalAmount : 0,
-            idx === 0 ? (o.paymentStatus === 'paid' ? 'Paid' : 'Unpaid') : '',
-          ]);
-        });
+      const data: (string | number)[][] = [...filtered].sort((a, b) => b.createdAt - a.createdAt).map((o, idx) => {
+        const itemsSummary = o.items.map(it => {
+          const name = it.name[lang] || it.name.en;
+          const unit = allProducts.find(p => p.id === it.itemId)?.unit || 'kg';
+          const unitStr = lang === 'mr' ? (unit === 'kg' ? 'कि.' : unit === 'bunch' ? 'जुडी' : unit === 'piece' ? 'नग' : unit) : unit;
+          return `${name}: ${it.quantity} ${unitStr}${it.price > 0 ? ` (₹${it.price})` : ''}`;
+        }).join('; ');
+        const totalQty = o.items.reduce((s, it) => s + it.quantity, 0);
+
+        return [
+          idx + 1,
+          o.id,
+          formatDate(o.date),
+          new Date(o.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+          itemsSummary,
+          totalQty,
+          o.totalAmount,
+          o.paymentStatus === 'paid' ? '✅ जमा' : '❌ बाकी',
+          o.status === 'approved' ? 'मंजूर' : o.status === 'rejected' ? 'नाकारली' : 'पेंडिंग',
+        ];
       });
 
-      data.push([]);
-      data.push(['', '', '', '', '', '', '', 'GRAND TOTAL:', '', total, total, '']);
-      data.push(['', '', '', '', '', '', '', 'TOTAL PAID:', '', paidAmt, paidAmt, '']);
-      data.push(['', '', '', '', '', '', '', 'TOTAL PENDING:', '', unpaidAmt, unpaidAmt, '']);
+      data.push([
+        '',
+        '',
+        '',
+        'एकूण (GRAND TOTAL):',
+        '',
+        '',
+        total,
+        `जमा: ₹${paidAmt}`,
+        `बाकी: ₹${unpaidAmt}`
+      ]);
 
       await generateExcelReport({
-        sheetName: 'My Report',
+        sheetName: 'खरेदी अहवाल',
         titleRows,
         headerLabels,
         dataRows: data,
-        summaryFooter: [['TOTAL:', total], ['PAID:', paidAmt], ['PENDING:', unpaidAmt]],
-        columnWidths: [18, 12, 10, 22, 16, 30, 10, 8, 12, 14, 16, 14],
-        fileName: 'my-report.xlsx',
+        summaryFooter: [
+          ['एकूण बिल रक्कम (GRAND TOTAL):', total],
+          ['जमा रक्कम (PAID):', paidAmt],
+          ['बाकी रक्कम (PENDING DUE):', unpaidAmt],
+        ],
+        columnWidths: [8, 16, 14, 12, 45, 16, 16, 16, 16],
+        fileName: 'my-purchase-report.xlsx',
       });
     } catch (e) {
-      console.error('Excel Error:', e);
+      console.error('Excel error:', e);
       alert(`Excel download failed: ${e instanceof Error ? e.message : 'Unknown error'}`);
     }
   };

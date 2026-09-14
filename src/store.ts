@@ -196,6 +196,13 @@ export const defaultUsers: User[] = [
   }
 ];
 
+export interface OrderTimeLock {
+  enabled: boolean;
+  startTime: string; // "06:00"
+  endTime: string;   // "23:59"
+  customMessage?: string;
+}
+
 export interface ShopSettings {
   name: string;
   subtitle: string;
@@ -204,6 +211,7 @@ export interface ShopSettings {
   phone2?: string;
   upiId?: string;
   qrCodeUrl?: string;
+  orderTimeLock?: OrderTimeLock;
 }
 
 export const defaultShopSettings: ShopSettings = {
@@ -214,6 +222,12 @@ export const defaultShopSettings: ShopSettings = {
   phone2: '९८२२००११२२',
   upiId: 'vaibhav@upi',
   qrCodeUrl: '',
+  orderTimeLock: {
+    enabled: true,
+    startTime: '06:00',
+    endTime: '23:59',
+    customMessage: '',
+  },
 };
 
 export const COMMON_UNITS = [
@@ -711,20 +725,66 @@ export function getTodayStr(): string {
   return new Date().toISOString().split('T')[0];
 }
 
-// Order Window: Always allow orders for testing or 7:00 PM to 11:59 PM default
-export function isOrderWindowOpen(): boolean {
+// Order Window / Time Lock based on ShopSettings (Default: 06:00 to 23:59)
+export function isOrderWindowOpen(customSettings?: ShopSettings): boolean {
   // Check override from localStorage if set by admin
   const override = localStorage.getItem('vmp_order_window_override');
   if (override === 'open') return true;
   if (override === 'closed') return false;
-  // Default to open so users are never blocked in production/preview
-  return true;
+
+  const s = customSettings || getStoredShopSettingsLocal();
+  const lock = s?.orderTimeLock || defaultShopSettings.orderTimeLock;
+  if (!lock || lock.enabled === false) {
+    return true; // time lock is disabled, always open
+  }
+
+  const now = new Date();
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+
+  const [startH, startM] = (lock.startTime || '06:00').split(':').map(Number);
+  const [endH, endM] = (lock.endTime || '23:59').split(':').map(Number);
+
+  const startMinutes = (isNaN(startH) ? 6 : startH) * 60 + (isNaN(startM) ? 0 : startM);
+  const endMinutes = (isNaN(endH) ? 23 : endH) * 60 + (isNaN(endM) ? 59 : endM);
+
+  if (startMinutes <= endMinutes) {
+    return currentMinutes >= startMinutes && currentMinutes <= endMinutes;
+  } else {
+    // Overnight window (e.g. 18:00 to 02:00)
+    return currentMinutes >= startMinutes || currentMinutes <= endMinutes;
+  }
 }
 
-export function getOrderWindowMessage(lang: Language): string {
-  if (lang === 'mr') return '⏰ ऑर्डर वेळ संध्याकाळी ७:०० ते रात्री ११:५९ पर्यंत असते.';
-  if (lang === 'hi') return '⏰ ऑर्डर का समय शाम ७:०० से रात्रि ११:५९ तक है.';
-  return '⏰ Regular order window is 7:00 PM to 11:59 PM.';
+export function formatTime12h(timeStr: string, lang: Language = 'mr'): string {
+  if (!timeStr) return '';
+  const [hStr, mStr] = timeStr.split(':');
+  const h = parseInt(hStr, 10);
+  const m = parseInt(mStr || '0', 10);
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  const minStr = m < 10 ? `0${m}` : `${m}`;
+  if (lang === 'mr') {
+    const period = h < 12 ? 'सकाळी' : h < 16 ? 'दुपारी' : h < 20 ? 'संध्याकाळी' : 'रात्री';
+    return `${period} ${h12}:${minStr}`;
+  }
+  if (lang === 'hi') {
+    const period = h < 12 ? 'सुबह' : h < 16 ? 'दोपहर' : h < 20 ? 'शाम' : 'रात';
+    return `${period} ${h12}:${minStr}`;
+  }
+  return `${h12}:${minStr} ${h >= 12 ? 'PM' : 'AM'}`;
+}
+
+export function getOrderWindowMessage(lang: Language, customSettings?: ShopSettings): string {
+  const s = customSettings || getStoredShopSettingsLocal();
+  const lock = s?.orderTimeLock || defaultShopSettings.orderTimeLock;
+  if (lock?.customMessage && lock.customMessage.trim()) {
+    return lock.customMessage.trim();
+  }
+  const start = formatTime12h(lock?.startTime || '06:00', lang);
+  const end = formatTime12h(lock?.endTime || '23:59', lang);
+
+  if (lang === 'mr') return `⏰ ऑर्डर स्वीकारण्याची वेळ ${start} ते ${end} पर्यंत आहे.`;
+  if (lang === 'hi') return `⏰ ऑर्डर स्वीकार करने का समय ${start} से ${end} तक है।`;
+  return `⏰ Order acceptance window is ${start} to ${end}.`;
 }
 
 export function getStoredGroups(): UserGroup[] {

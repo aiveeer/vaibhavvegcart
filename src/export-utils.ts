@@ -1,5 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import XLSX from 'xlsx-js-style';
+import html2canvas from 'html2canvas';
 import { loadDevanagariFont, addDevanagariFont } from './pdf-font';
 import type { Language } from './i18n';
 
@@ -22,60 +24,226 @@ interface DocFrontOptions {
   kpis: [string, string | number][];
 }
 
+/** Directly downloads any HTML DOM element (like an invoice, receipt, challan or report) as a pixel-perfect PDF file */
+export async function downloadElementAsPdf(elementId: string, fileName: string): Promise<void> {
+  const element = document.getElementById(elementId);
+  if (!element) {
+    throw new Error('प्रिंट किंवा पीडीएफ घटक सापडला नाही (Element not found)');
+  }
+
+  // Temporary styling adjustments for crisp print render
+  const originalBackground = element.style.backgroundColor;
+  element.style.backgroundColor = '#ffffff';
+
+  // Render element to high-res canvas
+  const canvas = await html2canvas(element, {
+    scale: 2.5, // Ultra-crisp print resolution
+    useCORS: true,
+    allowTaint: true,
+    logging: false,
+    backgroundColor: '#ffffff',
+    windowWidth: Math.max(element.scrollWidth, 900),
+  });
+
+  element.style.backgroundColor = originalBackground;
+
+  const imgData = canvas.toDataURL('image/png', 1.0);
+  const pdf = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+  });
+
+  const pageWidth = 210; // A4 mm
+  const pageHeight = 297; // A4 mm
+  const margin = 6; // 6mm margin
+  const imgWidth = pageWidth - (margin * 2);
+  const imgHeight = (canvas.height * imgWidth) / canvas.width;
+
+  let heightLeft = imgHeight;
+  let position = margin;
+
+  pdf.addImage(imgData, 'PNG', margin, position, imgWidth, imgHeight, undefined, 'FAST');
+  heightLeft -= (pageHeight - (margin * 2));
+
+  while (heightLeft > 0) {
+    pdf.addPage();
+    position = heightLeft - imgHeight + margin;
+    pdf.addImage(imgData, 'PNG', margin, position, imgWidth, imgHeight, undefined, 'FAST');
+    heightLeft -= (pageHeight - (margin * 2));
+  }
+
+  pdf.save(fileName);
+}
+
+/** Triggers clean printing of a specific element using an isolated iframe */
+export function printElement(elementId: string, title?: string): void {
+  const element = document.getElementById(elementId);
+  if (!element) {
+    window.print();
+    return;
+  }
+
+  // Create or reuse hidden print iframe for print isolation
+  let printFrame = document.getElementById('app-print-frame') as HTMLIFrameElement | null;
+  if (!printFrame) {
+    printFrame = document.createElement('iframe');
+    printFrame.id = 'app-print-frame';
+    printFrame.style.position = 'fixed';
+    printFrame.style.right = '0';
+    printFrame.style.bottom = '0';
+    printFrame.style.width = '0';
+    printFrame.style.height = '0';
+    printFrame.style.border = '0';
+    document.body.appendChild(printFrame);
+  }
+
+  const doc = printFrame.contentWindow?.document;
+  if (!doc) {
+    window.print();
+    return;
+  }
+
+  // Collect style tags
+  const styles = Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'))
+    .map(el => el.outerHTML)
+    .join('\n');
+
+  doc.open();
+  doc.write(`
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <meta charset="utf-8">
+        <title>${title || 'Print'}</title>
+        ${styles}
+        <style>
+          @page { size: A4; margin: 6mm; }
+          body { background: white !important; padding: 0 !important; margin: 0 !important; color: black !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+          #${elementId} { width: 100% !important; max-width: 100% !important; margin: 0 auto !important; box-shadow: none !important; border: 2px solid #0f172a !important; }
+        </style>
+      </head>
+      <body>
+        <div style="padding: 0;">
+          ${element.outerHTML}
+        </div>
+      </body>
+    </html>
+  `);
+  doc.close();
+
+  setTimeout(() => {
+    try {
+      printFrame?.contentWindow?.focus();
+      printFrame?.contentWindow?.print();
+    } catch {
+      window.print();
+    }
+  }, 400);
+}
+
 async function createPdfDoc(opts: DocFrontOptions) {
-  const fontData = await loadDevanagariFont();
+  let fontData: string | null = null;
+  try {
+    fontData = await loadDevanagariFont();
+  } catch (err) {
+    console.warn('Devanagari font load failed:', err);
+  }
+
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-  if (fontData) addDevanagariFont(doc, fontData);
+  if (fontData) {
+    try {
+      addDevanagariFont(doc, fontData);
+    } catch (e) {
+      console.warn('addDevanagariFont error:', e);
+    }
+  }
   const font = fontData ? 'NotoDevnagari' : 'helvetica';
   doc.setFont(font);
 
-  // Header
-  doc.setFontSize(18);
-  doc.setTextColor(16, 185, 129);
-  doc.setFont(fontData ? 'NotoDevnagari' : 'helvetica', 'bold');
-  doc.text('Vaibhav Fruit & Vegetable Supplier, Manwat', 14, 14);
-  doc.setDrawColor(16, 185, 129);
-  doc.setLineWidth(0.6);
-  doc.line(14, 17.5, 283, 17.5);
+  const now = new Date();
+  const day = String(now.getDate()).padStart(2, '0');
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const year = now.getFullYear();
+  const downloadDateStr = `${day}/${month}/${year}`;
+  const downloadTimeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
 
-  // Title
+  // Main Shop Header Banner (Deep Emerald with High Contrast White text)
+  doc.setFillColor(6, 95, 70); // deep emerald-800
+  doc.roundedRect(14, 8, 269, 18, 2, 2, 'F');
+
+  // Left Title
+  doc.setFontSize(15);
+  doc.setTextColor(255, 255, 255);
+  doc.setFont(font, 'bold');
+  const shopName = opts.lang === 'mr'
+    ? 'वैभव फ्रुट & व्हेजीटेबल सप्लायर, मानवत'
+    : 'Vaibhav Fruit & Vegetable Supplier, Manwat';
+  doc.text(shopName, 18, 16);
+
+  doc.setFontSize(8.5);
+  doc.setFont(font, 'normal');
+  doc.setTextColor(209, 250, 229); // emerald-100
+  const shopSub = opts.lang === 'mr'
+    ? 'मोबा. ९८२२८५१४१० / ९४२२८७७५४३  |  हॉटेल, मेस व केटरर्स अधिकृत भाजीपाला पुरवठादार'
+    : 'Mob: 9822851410 / 9422877543  |  Hotel, Mess & Caterers Vegetable Supplies';
+  doc.text(shopSub, 18, 22);
+
+  // Right Download Date & Time Badge in Header
+  doc.setFontSize(8);
+  doc.setFont(font, 'bold');
+  doc.setTextColor(255, 255, 255);
+  const downloadBadge = opts.lang === 'mr'
+    ? `डाऊनलोड दिनांक: ${downloadDateStr}  ${downloadTimeStr}`
+    : `Downloaded: ${downloadDateStr}  ${downloadTimeStr}`;
+  doc.text(downloadBadge, 279, 16, { align: 'right' });
+
+  // Report Title Bar
   doc.setFontSize(12);
-  doc.setTextColor(30, 41, 59);
-  const label = opts.subtitle ? `${opts.title} — ${opts.subtitle}` : opts.title;
-  doc.text(label, 14, 24);
+  doc.setTextColor(15, 23, 42); // slate-900
+  doc.setFont(font, 'bold');
+  const label = opts.subtitle ? `${opts.title} (${opts.subtitle})` : opts.title;
+  doc.text(label, 14, 33);
 
-  // Meta
+  // Meta / Sub-info
   if (opts.meta) {
     doc.setFontSize(8);
-    doc.setTextColor(100, 116, 139);
-    doc.text(opts.meta, 14, 29.5);
+    doc.setFont(font, 'normal');
+    doc.setTextColor(71, 85, 105);
+    doc.text(opts.meta, 14, 37.5);
   }
 
-  // KPI Box
-  const boxY = opts.meta ? 34 : 30;
-  doc.setFillColor(240, 249, 244);
-  doc.setDrawColor(186, 247, 208);
-  doc.setLineWidth(0.3);
-  doc.roundedRect(14, boxY, 269, opts.kpis.length > 2 ? 15 : 9, 2, 2, 'FD');
+  // Summary KPI Cards Box
+  const boxY = opts.meta ? 41 : 37;
+  doc.setFillColor(240, 253, 244);
+  doc.setDrawColor(16, 185, 129);
+  doc.setLineWidth(0.35);
+  doc.roundedRect(14, boxY, 269, 10, 2, 2, 'FD');
 
   doc.setFontSize(9);
-  doc.setTextColor(15, 23, 42);
-  const kpiText = opts.kpis.map(([l, v]) => `${l}: ${typeof v === 'number' ? '₹' + v.toLocaleString('en-IN') : v}`).join('    |    ');
-  doc.text(kpiText, 20, boxY + 5.5);
+  doc.setFont(font, 'bold');
+  doc.setTextColor(6, 95, 70);
+  const kpiText = opts.kpis
+    .map(([l, v]) => `${l}: ${typeof v === 'number' ? '₹' + v.toLocaleString('en-IN') : v}`)
+    .join('      |      ');
+  doc.text(kpiText, 18, boxY + 6.8);
 
-  const startY = boxY + (opts.kpis.length > 2 ? 20 : 13);
-  return { doc, font, startY, useLangDevnagari: !!(fontData) };
+  const startY = boxY + 14;
+  return { doc, font, startY, downloadDateStr, downloadTimeStr };
 }
 
-/** Generates a clean PDF table and saves the file. */
+/** Generates a clean, ready-to-use PDF table and saves the file. */
 export async function generatePdfReport(
   opts: DocFrontOptions & {
     columns: ExportColumn[];
     rows: ExportRow[];
     fileName: string;
+    grandTotal?: number;
+    paidTotal?: number;
+    unpaidTotal?: number;
   }
 ) {
-  const { doc, font, startY } = await createPdfDoc(opts as DocFrontOptions);
+  const { doc, font, startY, downloadDateStr, downloadTimeStr } = await createPdfDoc(opts as DocFrontOptions);
 
   const headers = opts.columns.map(c => c.label);
   const body = opts.rows.map(row => opts.columns.map(c => String(row[c.key] ?? '')));
@@ -88,52 +256,90 @@ export async function generatePdfReport(
     columnStyles[i] = { cellWidth: c.width * ratio, halign: c.align, nowrap: false };
   });
 
-  const grandTotal = opts.kpis.find(([l]) => l.toLowerCase().includes('total') || l.toLowerCase().includes('एकूण'))?.[1] || 0;
+  const grandTotal = opts.grandTotal ?? (opts.kpis.find(([l]) => l.toLowerCase().includes('total') || l.toLowerCase().includes('एकूण'))?.[1] || 0);
 
   autoTable(doc, {
     head: [headers],
     body,
-    foot: [['', '', '', 'GRAND TOTAL / एकूण:', '₹' + (typeof grandTotal === 'number' ? grandTotal.toLocaleString('en-IN') : grandTotal), '', '', '', '', '', '', '']],
+    foot: [[
+      '',
+      '',
+      '',
+      opts.lang === 'mr' ? 'एकूण (Grand Total):' : 'GRAND TOTAL:',
+      typeof grandTotal === 'number' ? '₹' + grandTotal.toLocaleString('en-IN') : String(grandTotal),
+      opts.paidTotal !== undefined ? (opts.lang === 'mr' ? `जमा: ₹${opts.paidTotal.toLocaleString('en-IN')}` : `Paid: ₹${opts.paidTotal.toLocaleString('en-IN')}`) : '',
+      opts.unpaidTotal !== undefined ? (opts.lang === 'mr' ? `बाकी: ₹${opts.unpaidTotal.toLocaleString('en-IN')}` : `Pending: ₹${opts.unpaidTotal.toLocaleString('en-IN')}`) : '',
+      '',
+      '',
+      '',
+    ]],
     startY,
     styles: {
       font,
       fontSize: 8,
       cellPadding: 2.5,
-      lineColor: [203, 208, 213],
-      lineWidth: 0.15,
+      lineColor: [203, 213, 225],
+      lineWidth: 0.2,
       minCellHeight: 6,
       overflow: 'linebreak',
     },
     headStyles: {
-      fillColor: [16, 185, 129],
+      fillColor: [6, 95, 70],
       textColor: 255,
       fontStyle: 'bold',
-      fontSize: 8,
+      fontSize: 8.5,
       halign: 'center',
-      minCellHeight: 7,
+      minCellHeight: 7.5,
     },
     footStyles: {
-      fillColor: [240, 249, 244],
-      textColor: [15, 23, 42],
+      fillColor: [236, 253, 245],
+      textColor: [6, 95, 70],
       fontStyle: 'bold',
-      fontSize: 8,
+      fontSize: 8.5,
+      lineColor: [16, 185, 129],
+      lineWidth: 0.35,
     },
-    alternateRowStyles: { fillColor: [248, 252, 248] },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
     columnStyles,
-    margin: { left: 14, right: 14, top: startY },
+    margin: { left: 14, right: 14, top: startY, bottom: 18 },
     didDrawPage: () => {
       const pageW = doc.internal.pageSize.width;
-      doc.setFontSize(7);
-      doc.setTextColor(148, 163, 184);
-      doc.text(`Vaibhav Fruit & Vegetable Supplier  |  Page ${doc.getCurrentPageInfo().pageNumber}`, 14, doc.internal.pageSize.height - 6);
-      doc.text(`Generated: ${new Date().toLocaleDateString('en-IN')}`, pageW - 14, doc.internal.pageSize.height - 6, { align: 'right' });
+      const pageH = doc.internal.pageSize.height;
+      doc.setFontSize(7.5);
+      doc.setFont(font, 'normal');
+      doc.setTextColor(100, 116, 139);
+      doc.text(
+        `वैभव फ्रुट & व्हेजीटेबल सप्लायर, मानवत  |  पान ${doc.getCurrentPageInfo().pageNumber}`,
+        14,
+        pageH - 6
+      );
+      doc.text(
+        `डाऊनलोड दिनांक व वेळ: ${downloadDateStr} ${downloadTimeStr}`,
+        pageW - 14,
+        pageH - 6,
+        { align: 'right' }
+      );
     },
   });
 
   doc.save(opts.fileName);
 }
 
-/** Generates a styled XLSX workbook with filters, bold headers and summary footer. */
+/** Helper function to download array buffer as file using Blob and object URL */
+function triggerFileDownload(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, 300);
+}
+
+/** Generates a fully styled, beautifully bordered XLSX table with professional headers, alternating row colors, cell formatting and summary totals */
 export async function generateExcelReport(opts: {
   sheetName: string;
   titleRows: (string | number)[][];
@@ -143,115 +349,198 @@ export async function generateExcelReport(opts: {
   columnWidths: number[];
   fileName: string;
 }) {
-  // Dynamically load xlsx library with proper TypeScript support
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const XLSX = (await import('xlsx-js-style' as any)).default || (await import('xlsx-js-style' as any));
-
   const { sheetName, titleRows, headerLabels, dataRows, summaryFooter, columnWidths, fileName } = opts;
   const totalCols = headerLabels.length;
 
-  const ws: any = XLSX.utils.aoa_to_sheet([]);
-  ws['!cols'] = columnWidths.map(w => ({ wch: w }));
+  // Build complete table matrix
+  const allRows: (string | number)[][] = [];
 
-  let currentRow = 0;
+  // Track key row indices
+  let headerRowIndex = -1;
+  const dataRowIndices: number[] = [];
+  const footerRowIndices: number[] = [];
 
-  // ---- Title rows ----
-  const thin = { style: 'thin' };
-  titleRows.forEach((tr, rIdx) => {
-    tr.forEach((v, cIdx) => {
-      const cellRef = XLSX.utils.encode_cell({ r: currentRow + rIdx, c: cIdx });
-      if (!ws[cellRef]) ws[cellRef] = { v: v, t: typeof v === 'number' ? 'n' : 's' };
-      ws[cellRef].s = {
-        font: { bold: rIdx === 0, sz: rIdx === 0 ? 14 : 10, color: { rgb: rIdx === 0 ? 'FF059669' : 'FF1F2937' } },
-        alignment: { horizontal: 'left', vertical: 'center' },
-        fill: rIdx === 0 ? { fgColor: { rgb: 'FFFFFFFF' } } : undefined,
-      };
+  // Title rows
+  titleRows.forEach(tr => {
+    allRows.push(tr);
+  });
+
+  // Empty separator
+  allRows.push([]);
+
+  // Header row
+  headerRowIndex = allRows.length;
+  allRows.push(headerLabels);
+
+  // Data rows
+  dataRows.forEach(dr => {
+    dataRowIndices.push(allRows.length);
+    allRows.push(dr);
+  });
+
+  // Empty separator before footer if footer exists
+  if (summaryFooter.length > 0) {
+    allRows.push([]);
+    summaryFooter.forEach(([lbl, val]) => {
+      const footerRow: (string | number)[] = new Array(totalCols).fill('');
+      const labelPos = totalCols >= 4 ? totalCols - 3 : 0;
+      footerRow[labelPos] = lbl;
+      footerRow[totalCols - 1] = val;
+      footerRowIndices.push(allRows.length);
+      allRows.push(footerRow);
     });
-    currentRow++;
-  });
+  }
 
-  // Blank row
-  currentRow++;
+  // Convert matrix to sheet
+  const ws = XLSX.utils.aoa_to_sheet(allRows);
 
-  // ---- Header row ----
-  const headerRowIdx = currentRow;
-  headerLabels.forEach((label, c) => {
-    const cellRef = XLSX.utils.encode_cell({ r: headerRowIdx, c });
-    ws[cellRef] = { v: label, t: 's', s: {
-      fill: { fgColor: { rgb: 'FF059669' } },
-      font: { bold: true, color: { rgb: 'FFFFFFFF' }, sz: 10 },
-      alignment: { horizontal: 'center', vertical: 'center' },
-      border: { top: thin, bottom: thin, left: thin, right: thin },
-    } };
-  });
-  ws['!rows'] = ws['!rows'] || [];
-  ws['!rows'][headerRowIdx] = { hpt: 24 };
-  currentRow++;
+  // Define styling primitives
+  const thinBorder = {
+    top: { style: 'thin', color: { rgb: 'CBD5E1' } },
+    bottom: { style: 'thin', color: { rgb: 'CBD5E1' } },
+    left: { style: 'thin', color: { rgb: 'CBD5E1' } },
+    right: { style: 'thin', color: { rgb: 'CBD5E1' } },
+  };
 
-  // ---- Data rows (alternate shading + borders) ----
-  dataRows.forEach((dr, rIdx) => {
-    const isAlt = rIdx % 2 === 1;
-    dr.forEach((v, c) => {
-      const cellRef = XLSX.utils.encode_cell({ r: currentRow + rIdx, c });
-      const isNum = typeof v === 'number';
-      ws[cellRef] = {
-        v: v === null || v === undefined ? '' : v,
-        t: isNum ? 'n' : 's',
-        z: isNum ? '#,##0.00' : undefined,
-        s: {
-          fill: { fgColor: { rgb: isAlt ? 'FFF0FDF4' : 'FFFFFFFF' } },
-          font: { sz: 9.5, color: { rgb: 'FF1F2937' } },
-          alignment: { horizontal: isNum ? 'right' : (c === 0 ? 'center' : 'left'), vertical: 'center' },
-          border: { top: thin, bottom: thin, left: thin, right: thin },
-        },
-      };
-    });
-  });
-  currentRow += dataRows.length;
+  const headerBorder = {
+    top: { style: 'medium', color: { rgb: '047857' } },
+    bottom: { style: 'medium', color: { rgb: '047857' } },
+    left: { style: 'thin', color: { rgb: '065F46' } },
+    right: { style: 'thin', color: { rgb: '065F46' } },
+  };
 
-  // Blank row before footer
-  currentRow += 1;
+  const footerBorder = {
+    top: { style: 'thin', color: { rgb: '059669' } },
+    bottom: { style: 'double', color: { rgb: '047857' } },
+    left: { style: 'thin', color: { rgb: 'CBD5E1' } },
+    right: { style: 'thin', color: { rgb: 'CBD5E1' } },
+  };
 
-  // ---- Footer summary rows ----
-  summaryFooter.forEach(([lbl, val]) => {
-    const fIdx = currentRow;
-    const isNumVal = typeof val === 'number';
-    
-    // Label cell
-    const labelRef = XLSX.utils.encode_cell({ r: fIdx, c: totalCols >= 4 ? totalCols - 3 : 0 });
-    ws[labelRef] = {
-      v: lbl,
-      t: 's',
-      s: {
-        fill: { fgColor: { rgb: 'FFE6F4EA' } },
-        font: { bold: true, color: { rgb: 'FF065F46' }, sz: 10 },
-        alignment: { horizontal: 'right', vertical: 'center' },
-        border: { top: thin, bottom: thin, left: thin, right: thin }
+  // Apply rich styling to every cell in worksheet
+  const range = XLSX.utils.decode_range(ws['!ref'] || 'A1:A1');
+
+  for (let R = range.s.r; R <= range.e.r; ++R) {
+    for (let C = range.s.c; C <= range.e.c; ++C) {
+      const cellAddress = XLSX.utils.encode_cell({ r: R, c: C });
+      let cell = ws[cellAddress];
+      if (!cell) {
+        // If cell is undefined but in a styled row, create an empty cell
+        if (R === headerRowIndex || dataRowIndices.includes(R) || footerRowIndices.includes(R)) {
+          ws[cellAddress] = { t: 's', v: '' };
+          cell = ws[cellAddress];
+        } else {
+          continue;
+        }
       }
-    };
 
-    // Value cell
-    const valRef = XLSX.utils.encode_cell({ r: fIdx, c: totalCols - 1 });
-    ws[valRef] = {
-      v: val,
-      t: isNumVal ? 'n' : 's',
-      z: isNumVal ? '#,##0.00' : undefined,
-      s: {
-        fill: { fgColor: { rgb: 'FFE6F4EA' } },
-        font: { bold: true, color: { rgb: 'FF065F46' }, sz: 11 },
-        alignment: { horizontal: 'right', vertical: 'center' },
-        border: { top: thin, bottom: thin, left: thin, right: thin }
+      // 1. TOP TITLE ROWS (Company name & meta)
+      if (R === 0) {
+        cell.s = {
+          font: { name: 'Arial', sz: 14, bold: true, color: { rgb: 'FFFFFF' } },
+          fill: { fgColor: { rgb: '059669' } },
+          alignment: { horizontal: 'center', vertical: 'center' },
+        };
+      } else if (R === 1) {
+        cell.s = {
+          font: { name: 'Arial', sz: 10, bold: true, color: { rgb: 'ECFDF5' } },
+          fill: { fgColor: { rgb: '047857' } },
+          alignment: { horizontal: 'center', vertical: 'center' },
+        };
+      } else if (R < headerRowIndex - 1) {
+        const valStr = String(cell.v || '');
+        if (valStr.includes('--- सारांश') || valStr.includes('SUMMARY')) {
+          cell.s = {
+            font: { name: 'Arial', sz: 10, bold: true, color: { rgb: '065F46' } },
+            fill: { fgColor: { rgb: 'D1FAE5' } },
+            alignment: { horizontal: 'left', vertical: 'center' },
+          };
+        } else if (valStr) {
+          cell.s = {
+            font: { name: 'Arial', sz: 9.5, bold: typeof cell.v === 'number' || valStr.includes(':'), color: { rgb: '1E293B' } },
+            alignment: { horizontal: 'left', vertical: 'center' },
+          };
+        }
       }
-    };
-    currentRow++;
+
+      // 2. MAIN TABLE HEADER ROW (Clean, dark emerald, bold white text)
+      else if (R === headerRowIndex) {
+        cell.s = {
+          font: { name: 'Arial', sz: 10.5, bold: true, color: { rgb: 'FFFFFF' } },
+          fill: { fgColor: { rgb: '047857' } },
+          alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+          border: headerBorder,
+        };
+      }
+
+      // 3. TABLE DATA ROWS (Clean grid borders, alternate shading, proper alignments)
+      else if (dataRowIndices.includes(R)) {
+        const isAlternate = (R - headerRowIndex) % 2 === 0;
+        const val = cell.v;
+        const isNumber = typeof val === 'number';
+        const strVal = String(val ?? '');
+
+        // Determine alignment
+        let align: 'left' | 'center' | 'right' = 'left';
+        if (C === 0 || strVal.includes(':') || strVal.match(/^\d{2}\/\d{2}\/\d{4}$/) || strVal === 'जमा' || strVal === 'बाकी' || strVal === 'मंजूर' || strVal === 'नाकारली' || strVal === 'Paid' || strVal === 'Unpaid') {
+          align = 'center';
+        } else if (isNumber || strVal.startsWith('₹') || C >= totalCols - 3) {
+          align = 'right';
+        }
+
+        // Status highlight colors
+        let fontColor = { rgb: '1E293B' };
+        if (strVal === 'जमा' || strVal === 'Paid' || strVal === 'मंजूर' || strVal === 'Approved') {
+          fontColor = { rgb: '059669' };
+        } else if (strVal === 'बाकी' || strVal === 'Unpaid' || strVal === 'नाकारली' || strVal === 'Rejected') {
+          fontColor = { rgb: 'DC2626' };
+        }
+
+        cell.s = {
+          font: { name: 'Arial', sz: 9.5, color: fontColor, bold: strVal === 'जमा' || strVal === 'बाकी' || C === totalCols - 1 },
+          fill: { fgColor: { rgb: isAlternate ? 'F8FAFC' : 'FFFFFF' } },
+          alignment: { horizontal: align, vertical: 'center', wrapText: true },
+          border: thinBorder,
+        };
+      }
+
+      // 4. SUMMARY / FOOTER ROWS (Mint green fill, double bottom border, bold total)
+      else if (footerRowIndices.includes(R)) {
+        cell.s = {
+          font: { name: 'Arial', sz: 10.5, bold: true, color: { rgb: '065F46' } },
+          fill: { fgColor: { rgb: 'D1FAE5' } },
+          alignment: { horizontal: C === totalCols - 1 ? 'right' : 'left', vertical: 'center' },
+          border: footerBorder,
+        };
+      }
+    }
+  }
+
+  // Set explicit column widths with extra padding
+  ws['!cols'] = columnWidths.map(w => ({ wch: Math.max(w + 3, 14) }));
+
+  // Set row heights for better legibility
+  ws['!rows'] = allRows.map((_, idx) => {
+    if (idx === 0) return { hpt: 28 };
+    if (idx === 1) return { hpt: 20 };
+    if (idx === headerRowIndex) return { hpt: 26 };
+    if (dataRowIndices.includes(idx)) return { hpt: 22 };
+    if (footerRowIndices.includes(idx)) return { hpt: 24 };
+    return { hpt: 18 };
   });
 
-  // ---- Header freeze + Auto Filter ----
-  ws['!freeze'] = { xSplit: 0, ySplit: headerRowIdx + 1 };
-  ws['!autofilter'] = { ref: XLSX.utils.encode_range({ r: headerRowIdx, c: 0, e: { r: headerRowIdx + dataRows.length, c: totalCols - 1 } }) };
+  // Enable gridlines display explicitly
+  ws['!views'] = [{ showGridLines: true }];
 
-  // ---- Workbook ----
+  // Create workbook
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, sheetName);
-  XLSX.writeFile(wb, fileName);
+  XLSX.utils.book_append_sheet(wb, ws, sheetName.substring(0, 31));
+
+  // Write file as binary buffer and trigger download
+  const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  const blob = new Blob([wbout], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+
+  triggerFileDownload(blob, fileName);
 }
+
