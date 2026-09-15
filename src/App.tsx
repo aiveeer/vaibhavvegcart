@@ -10,7 +10,8 @@ import {
   requestPasswordReset, resetPasswordWithCode,
   subscribeOrders, subscribeUsers,
   ShopSettings, getStoredShopSettingsLocal, fetchShopSettings, subscribeShopSettings,
-  getStoredProductsLocal, fetchProducts, subscribeProducts, getMarathiUnit, COMMON_UNITS
+  getStoredProductsLocal, fetchProducts, subscribeProducts, getMarathiUnit, COMMON_UNITS,
+  OrderStatusAlert
 } from './store';
 import {
   auth,
@@ -30,7 +31,7 @@ import {
   Filter, CircleDollarSign, BadgeCheck, Phone, UserCog, KeyRound, Eye, EyeOff,
   ClipboardList, ShieldCheck, Mail, Lock, UserPlus, Edit3,
   Building2, MessageCircle, Share2, Smartphone,
-  Store, PackageCheck, QrCode
+  Store, PackageCheck, QrCode, Bell
 } from 'lucide-react';
 import { generatePdfReport, generateExcelReport, downloadElementAsPdf, type ExportColumn, type ExportRow } from './export-utils';
 import MarathiInvoiceModal, { getWhatsAppBillText } from './components/MarathiInvoiceModal';
@@ -39,27 +40,94 @@ import ShopSettingsAdmin from './components/ShopSettingsAdmin';
 
 type CartRow = { item: VegetableItem; quantity: number };
 
+function playNotificationChime(type: 'approved' | 'rejected') {
+  try {
+    const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioContextClass) return;
+    const ctx = new AudioContextClass();
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    if (type === 'approved') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(523.25, now); // C5
+      osc.frequency.setValueAtTime(659.25, now + 0.1); // E5
+      osc.frequency.setValueAtTime(783.99, now + 0.2); // G5
+      gain.gain.setValueAtTime(0.18, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+      osc.start(now);
+      osc.stop(now + 0.45);
+    } else {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(440, now); // A4
+      osc.frequency.setValueAtTime(329.63, now + 0.15); // E4
+      gain.gain.setValueAtTime(0.18, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.4);
+      osc.start(now);
+      osc.stop(now + 0.4);
+    }
+  } catch {
+    /* Audio restrictions or unsupported environment */
+  }
+}
+
 /* ================================================================
    ROOT APP
    ================================================================ */
 export default function App() {
-  const [lang, setLang] = useState<Language>(() => (localStorage.getItem('vmp_lang') as Language) || 'mr');
+  const [lang, setLang] = useState<Language>(() => {
+    try {
+      const l = localStorage.getItem('vmp_lang');
+      if (l === 'mr' || l === 'hi' || l === 'en') return l;
+    } catch { /* ignore */ }
+    return 'mr';
+  });
   const [currentUser, setCurrentUser] = useState<User | null>(() => {
-    const s = localStorage.getItem('vmp_currentUser');
-    return s ? JSON.parse(s) : null;
+    try {
+      const s = localStorage.getItem('vmp_currentUser');
+      return s ? JSON.parse(s) : null;
+    } catch {
+      return null;
+    }
   });
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('dashboard');
   const [cart, setCart] = useState<CartRow[]>([]);
-  const [users, setUsers] = useState<User[]>(getStoredUsers);
-  const [orders, setOrders] = useState<Order[]>(getStoredOrders);
-  const [shopSettings, setShopSettings] = useState<ShopSettings>(() => getStoredShopSettingsLocal());
-  const [productsCatalog, setProductsCatalog] = useState<VegetableItem[]>(() => getStoredProductsLocal());
+  const [users, setUsers] = useState<User[]>(() => {
+    try { return getStoredUsers(); } catch { return defaultUsers; }
+  });
+  const [orders, setOrders] = useState<Order[]>(() => {
+    try { return getStoredOrders(); } catch { return []; }
+  });
+  const [shopSettings, setShopSettings] = useState<ShopSettings>(() => {
+    try { return getStoredShopSettingsLocal(); } catch { return { ...getStoredShopSettingsLocal() }; }
+  });
+  const [productsCatalog, setProductsCatalog] = useState<VegetableItem[]>(() => {
+    try { return getStoredProductsLocal(); } catch { return allProducts; }
+  });
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' | 'info' } | null>(null);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [activeInvoiceOrder, setActiveInvoiceOrder] = useState<Order | null>(null);
   const { isInstallable, isInstalled, isAndroid, triggerInstall } = useAndroidInstall();
   const [showShortcutModal, setShowShortcutModal] = useState(false);
+
+  // User order status alerts (when pending orders are approved or rejected)
+  const [statusAlerts, setStatusAlerts] = useState<OrderStatusAlert[]>(() => {
+    try {
+      const s = localStorage.getItem('vmp_currentUser');
+      const u = s ? JSON.parse(s) : null;
+      if (u?.id) {
+        const raw = localStorage.getItem(`vmp_pending_alerts_${u.id}`);
+        return raw ? JSON.parse(raw) : [];
+      }
+    } catch { /* ignore */ }
+    return [];
+  });
+  const lastKnownStatusesRef = React.useRef<Record<string, string>>({});
+  const isFirstSyncRef = React.useRef(true);
 
   const t = useCallback((key: string) => translations[lang][key] || key, [lang]);
 
@@ -181,10 +249,113 @@ export default function App() {
     else localStorage.removeItem('vmp_currentUser');
   }, [currentUser]);
 
-  const showToast = (msg: string, type: 'success' | 'error' | 'info' = 'success') => {
+  const showToast = (msg: string, type: 'success' | 'error' | 'info' = 'success', duration = 3500) => {
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 3000);
+    setTimeout(() => setToast(null), duration);
   };
+
+  const dismissStatusAlert = useCallback((orderId: string) => {
+    setStatusAlerts(prev => {
+      const upd = prev.filter(a => a.orderId !== orderId);
+      if (currentUser) {
+        try {
+          localStorage.setItem(`vmp_pending_alerts_${currentUser.id}`, JSON.stringify(upd));
+        } catch { /* ignore */ }
+      }
+      return upd;
+    });
+  }, [currentUser]);
+
+  const clearAllStatusAlerts = useCallback(() => {
+    setStatusAlerts([]);
+    if (currentUser) {
+      try {
+        localStorage.removeItem(`vmp_pending_alerts_${currentUser.id}`);
+      } catch { /* ignore */ }
+    }
+  }, [currentUser]);
+
+  // Synchronize alerts and watch for transitions from 'pending' to 'approved' or 'rejected'
+  useEffect(() => {
+    if (!currentUser || currentUser.role === 'admin') return;
+
+    const storageKey = `vmp_seen_order_statuses_${currentUser.id}`;
+    let storedStatuses: Record<string, string> = {};
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw) storedStatuses = JSON.parse(raw);
+    } catch { /* ignore */ }
+
+    const myOrders = orders.filter(o => o.userId === currentUser.id);
+
+    // Initial load: populate status map without falsely firing alerts for historic orders
+    if (Object.keys(storedStatuses).length === 0 && isFirstSyncRef.current) {
+      const initialMap: Record<string, string> = {};
+      for (const o of myOrders) {
+        initialMap[o.id] = o.status;
+      }
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(initialMap));
+      } catch { /* ignore */ }
+      lastKnownStatusesRef.current = initialMap;
+      isFirstSyncRef.current = false;
+      return;
+    }
+
+    isFirstSyncRef.current = false;
+    const newAlerts: OrderStatusAlert[] = [];
+    const updatedMap = { ...storedStatuses, ...lastKnownStatusesRef.current };
+
+    for (const o of myOrders) {
+      const prevStatus = updatedMap[o.id];
+      // Trigger whenever an order transitions from 'pending' to 'approved' or 'rejected'
+      if (prevStatus === 'pending' && (o.status === 'approved' || o.status === 'rejected')) {
+        newAlerts.push({
+          orderId: o.id,
+          previousStatus: 'pending',
+          newStatus: o.status,
+          totalAmount: o.totalAmount,
+          date: o.date,
+          order: o,
+          timestamp: Date.now(),
+        });
+
+        const isApproved = o.status === 'approved';
+        const toastMsg = isApproved
+          ? (lang === 'mr'
+              ? `🎉 अभिनंदन! तुमची ऑर्डर #${o.id} ॲडमिनने मंजूर केली आहे! (रक्कम: ₹${o.totalAmount})`
+              : lang === 'hi'
+              ? `🎉 बधाई! आपका ऑर्डर #${o.id} एडमिन द्वारा स्वीकृत कर दिया गया है! (राशि: ₹${o.totalAmount})`
+              : `🎉 Order #${o.id} has been approved by admin! (Amount: ₹${o.totalAmount})`)
+          : (lang === 'mr'
+              ? `⚠️ तुमची ऑर्डर #${o.id} ॲडमिनने नाकारली आहे.`
+              : lang === 'hi'
+              ? `⚠️ आपका ऑर्डर #${o.id} एडमिन द्वारा अस्वीकृत किया गया है।`
+              : `⚠️ Order #${o.id} was rejected by admin.`);
+
+        showToast(toastMsg, isApproved ? 'success' : 'error', 4500);
+        playNotificationChime(o.status);
+      }
+      updatedMap[o.id] = o.status;
+    }
+
+    if (newAlerts.length > 0) {
+      setStatusAlerts(prev => {
+        const newIds = new Set(newAlerts.map(a => a.orderId));
+        const filtered = prev.filter(a => !newIds.has(a.orderId));
+        const merged = [...newAlerts, ...filtered];
+        try {
+          localStorage.setItem(`vmp_pending_alerts_${currentUser.id}`, JSON.stringify(merged));
+        } catch { /* ignore */ }
+        return merged;
+      });
+    }
+
+    lastKnownStatusesRef.current = updatedMap;
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(updatedMap));
+    } catch { /* ignore */ }
+  }, [orders, currentUser, lang]);
 
   const handleLogin = async (username: string, password: string) => {
     const cleanUser = username.trim().toLowerCase();
@@ -273,6 +444,9 @@ export default function App() {
     } catch { /* ignore */ }
     setCurrentUser(null); setActiveTab('dashboard');
     setCart([]); setSidebarOpen(false); setShowLogoutConfirm(false);
+    setStatusAlerts([]);
+    lastKnownStatusesRef.current = {};
+    isFirstSyncRef.current = true;
   };
 
   const addToCart = (item: VegetableItem, qty?: number) => {
@@ -599,6 +773,18 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 md:gap-2">
+            {!isAdmin && statusAlerts.length > 0 && (
+              <button
+                onClick={() => { setActiveTab('dashboard'); setSidebarOpen(false); }}
+                className="relative flex items-center justify-center p-2 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 transition-all active:scale-95 cursor-pointer"
+                title={lang === 'mr' ? 'नवीन ऑर्डर अपडेट्स' : lang === 'hi' ? 'नए ऑर्डर अपडेट्स' : 'New Order Updates'}
+              >
+                <Bell size={18} className="animate-bounce" />
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-[10px] font-black rounded-full flex items-center justify-center shadow">
+                  {statusAlerts.length}
+                </span>
+              </button>
+            )}
             {!isAdmin && activeTab !== 'newOrder' && cart.length > 0 && (
               <button onClick={() => { setActiveTab('newOrder'); setSidebarOpen(false); }} className="relative flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 transition-all active:scale-95 text-xs font-bold">
                 <ShoppingCart size={16} />
@@ -634,7 +820,13 @@ export default function App() {
             </div>
 
             <nav className="flex-1 space-y-1">
-              <NavItem icon={<Home size={18} />} label={t('dashboard')} active={activeTab === 'dashboard'} onClick={() => navigate('dashboard')} />
+              <NavItem
+                icon={<Home size={18} />}
+                label={t('dashboard')}
+                active={activeTab === 'dashboard'}
+                onClick={() => navigate('dashboard')}
+                badge={!isAdmin && statusAlerts.length > 0 ? statusAlerts.length : undefined}
+              />
               {isAdmin ? (<>
                 <NavItem icon={<ClipboardList size={18} />} label={t('orderProcessing')} active={activeTab === 'approveOrders'} onClick={() => navigate('approveOrders')} badge={pendingCount} />
                 <NavItem icon={<Store size={18} />} label={lang === 'mr' ? 'दुकान व QR सेटिंग' : 'Shop & QR Settings'} active={activeTab === 'shopSettings'} onClick={() => navigate('shopSettings')} />
@@ -667,9 +859,33 @@ export default function App() {
               {activeTab === 'reports'         && <AdminReports orders={orders} users={users} t={t} lang={lang} onTogglePayment={togglePayment} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} showToast={showToast} />}
               {activeTab === 'profile'         && <ProfilePage user={currentUser} t={t} lang={lang} navigate={navigate} onChangePassword={changePassword} onUpdateProfile={updateProfile} showToast={showToast} />}
             </>) : (<>
-              {activeTab === 'dashboard'  && <UserDash orders={orders} currentUser={currentUser} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} />}
+              {activeTab === 'dashboard'  && (
+                <UserDash
+                  orders={orders}
+                  currentUser={currentUser}
+                  t={t}
+                  lang={lang}
+                  navigate={navigate}
+                  onOpenInvoice={openInvoice}
+                  onOpenWhatsApp={openWhatsApp}
+                  statusAlerts={statusAlerts}
+                  onDismissAlert={dismissStatusAlert}
+                  onClearAllAlerts={clearAllStatusAlerts}
+                />
+              )}
               {activeTab === 'newOrder'   && <NewOrder lang={lang} t={t} onAddToCart={addToCart} cart={cart} navigate={navigate} onUpdateQty={updateCartQty} onSetQty={setCartQty} onRemove={removeFromCart} onPlaceOrder={placeOrder} productsCatalog={productsCatalog} shopSettings={shopSettings} />}
-              {activeTab === 'myOrders'   && <MyOrders orders={orders} currentUser={currentUser} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} />}
+              {activeTab === 'myOrders'   && (
+                <MyOrders
+                  orders={orders}
+                  currentUser={currentUser}
+                  t={t}
+                  lang={lang}
+                  navigate={navigate}
+                  onOpenInvoice={openInvoice}
+                  onOpenWhatsApp={openWhatsApp}
+                  statusAlerts={statusAlerts}
+                />
+              )}
               {activeTab === 'myPayments' && <MyPayments orders={orders} currentUser={currentUser} t={t} lang={lang} navigate={navigate} />}
               {activeTab === 'reports'     && <UserReports orders={orders} currentUser={currentUser} t={t} lang={lang} navigate={navigate} onOpenInvoice={openInvoice} onOpenWhatsApp={openWhatsApp} showToast={showToast} />}
               {activeTab === 'profile'    && <ProfilePage user={currentUser} t={t} lang={lang} navigate={navigate} onChangePassword={changePassword} onUpdateProfile={updateProfile} showToast={showToast} />}
@@ -705,12 +921,21 @@ export default function App() {
    SHARED COMPONENTS
    ================================================================ */
 function ToastBar({ toast }: { toast: { msg: string; type: string } }) {
-  const bg = toast.type === 'error' ? 'from-red-500 to-rose-600' : toast.type === 'info' ? 'from-blue-500 to-indigo-600' : 'from-emerald-500 to-green-600';
-  const icon = toast.type === 'error' ? <XCircle size={18} /> : toast.type === 'info' ? <ShoppingCart size={18} /> : <CheckCircle size={18} />;
+  const bg = toast.type === 'error'
+    ? 'from-rose-600 via-red-600 to-rose-700 shadow-rose-500/30 ring-2 ring-rose-300/50'
+    : toast.type === 'info'
+    ? 'from-blue-600 via-indigo-600 to-blue-700 shadow-blue-500/30 ring-2 ring-blue-300/50'
+    : 'from-emerald-600 via-green-600 to-teal-700 shadow-emerald-500/30 ring-2 ring-emerald-300/50';
+  const icon = toast.type === 'error'
+    ? <XCircle size={20} className="text-white flex-shrink-0 animate-pulse" />
+    : toast.type === 'info'
+    ? <ShoppingCart size={20} className="text-white flex-shrink-0" />
+    : <CheckCircle size={20} className="text-white flex-shrink-0 animate-pulse" />;
   return (
-    <div className="fixed top-0 left-0 right-0 z-[200] flex justify-center pt-3 pointer-events-none">
-      <div className={`bg-gradient-to-r ${bg} text-white px-5 py-3 rounded-2xl shadow-2xl shadow-black/20 flex items-center gap-2.5 anim-toast max-w-[90vw] pointer-events-auto`}>
-        {icon} <span className="text-sm font-semibold">{toast.msg}</span>
+    <div className="fixed top-3 left-0 right-0 z-[250] flex justify-center px-4 pointer-events-none">
+      <div className={`bg-gradient-to-r ${bg} text-white px-5 py-3.5 rounded-2xl shadow-2xl flex items-center gap-3 anim-toast max-w-md w-full sm:w-auto pointer-events-auto border border-white/25 backdrop-blur-md`}>
+        {icon}
+        <span className="text-sm font-bold leading-snug tracking-wide flex-1 drop-shadow-sm">{toast.msg}</span>
       </div>
     </div>
   );
@@ -2501,20 +2726,6 @@ function AdminReports({ orders, users = [], t, lang, onTogglePayment, navigate, 
         ];
       });
 
-      data.push([
-        '',
-        '',
-        '',
-        '',
-        'एकूण (GRAND TOTAL):',
-        '',
-        '',
-        '',
-        total,
-        `जमा: ₹${paidAmt}`,
-        `बाकी: ₹${unpaidAmt}`
-      ]);
-
       await generateExcelReport({
         sheetName: 'विक्री अहवाल',
         titleRows,
@@ -3078,12 +3289,183 @@ function ProfilePage({ user, t, lang = 'mr', navigate, onChangePassword, onUpdat
 }
 
 /* ================================================================
+   ORDER STATUS ALERT BANNER (FOR REAL-TIME APPROVAL / REJECTION)
+   ================================================================ */
+function OrderStatusAlertBanner({
+  alert,
+  lang,
+  onOpenInvoice,
+  onOpenWhatsApp,
+  onDismiss,
+  navigate,
+}: {
+  alert: OrderStatusAlert;
+  lang: Language;
+  onOpenInvoice?: (order: Order) => void;
+  onOpenWhatsApp?: (order: Order) => void;
+  onDismiss: (orderId: string) => void;
+  navigate: (tab: string) => void;
+  key?: React.Key;
+}) {
+  const isApproved = alert.newStatus === 'approved';
+
+  return (
+    <div
+      className={`relative overflow-hidden rounded-2xl p-4 md:p-5 border-2 shadow-xl transition-all anim-scaleIn ${
+        isApproved
+          ? 'bg-gradient-to-br from-emerald-50 via-teal-50/70 to-emerald-100/60 border-emerald-400 text-emerald-950 shadow-emerald-600/10'
+          : 'bg-gradient-to-br from-rose-50 via-red-50/70 to-rose-100/60 border-rose-400 text-rose-950 shadow-rose-600/10'
+      }`}
+    >
+      <div
+        className={`absolute -top-6 -right-6 w-36 h-36 rounded-full blur-2xl opacity-40 pointer-events-none ${
+          isApproved ? 'bg-emerald-400' : 'bg-rose-400'
+        }`}
+      />
+
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
+        <div className="flex items-start gap-3.5">
+          <div
+            className={`w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0 shadow-lg ${
+              isApproved
+                ? 'bg-gradient-to-br from-emerald-500 to-green-600 text-white shadow-emerald-500/30 ring-4 ring-emerald-200/60'
+                : 'bg-gradient-to-br from-rose-500 to-red-600 text-white shadow-rose-500/30 ring-4 ring-rose-200/60'
+            }`}
+          >
+            {isApproved ? (
+              <CheckCircle size={26} className="animate-pulse" />
+            ) : (
+              <XCircle size={26} className="animate-pulse" />
+            )}
+          </div>
+
+          <div>
+            <div className="flex items-center gap-2 flex-wrap mb-1">
+              <span
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-black tracking-wide shadow-xs ${
+                  isApproved
+                    ? 'bg-emerald-200/90 text-emerald-900 border border-emerald-300'
+                    : 'bg-rose-200/90 text-rose-900 border border-rose-300'
+                }`}
+              >
+                {isApproved
+                  ? '🎉 ' + (lang === 'mr' ? 'ऑर्डर मंजूर!' : lang === 'hi' ? 'ऑर्डर स्वीकृत!' : 'Order Approved!')
+                  : '⚠️ ' + (lang === 'mr' ? 'ऑर्डर नाकारली!' : lang === 'hi' ? 'ऑर्डर अस्वीकृत!' : 'Order Rejected!')}
+              </span>
+              <span className="font-mono text-xs font-bold text-slate-700 bg-white/90 px-2 py-0.5 rounded-md border border-slate-200/80 shadow-xs">
+                #{alert.orderId}
+              </span>
+              <span className="text-[11px] text-slate-500 font-medium">
+                • {formatDate(alert.date)}
+              </span>
+            </div>
+
+            <p className="text-base md:text-lg font-black tracking-tight text-slate-900">
+              {isApproved
+                ? (lang === 'mr'
+                    ? `तुमची ऑर्डर #${alert.orderId} ॲडमिनने मंजूर केली आहे!`
+                    : lang === 'hi'
+                    ? `आपका ऑर्डर #${alert.orderId} एडमिन द्वारा स्वीकृत कर दिया गया है!`
+                    : `Your order #${alert.orderId} has been approved by admin!`)
+                : (lang === 'mr'
+                    ? `तुमची ऑर्डर #${alert.orderId} ॲडमिनने नाकारली आहे.`
+                    : lang === 'hi'
+                    ? `आपका ऑर्डर #${alert.orderId} एडमिन द्वारा अस्वीकृत कर दिया गया है।`
+                    : `Your order #${alert.orderId} was rejected by admin.`)}
+            </p>
+
+            <div className="text-xs md:text-sm text-slate-700 mt-1 font-medium leading-relaxed">
+              {isApproved ? (
+                <span>
+                  {lang === 'mr' ? 'एकूण रक्कम:' : lang === 'hi' ? 'कुल राशि:' : 'Total Amount:'}{' '}
+                  <span className="text-emerald-700 font-black text-sm">₹{alert.totalAmount.toLocaleString()}</span>
+                  <span className="text-emerald-800 ml-1.5 font-semibold">
+                    {lang === 'mr' ? '— माल वेळेवर पाठवला जाईल.' : lang === 'hi' ? '— माल समय पर भेजा जाएगा।' : '— Goods will be delivered.'}
+                  </span>
+                </span>
+              ) : (
+                <span>
+                  {lang === 'mr'
+                    ? 'काही अडचण असल्यास ॲडमिनशी संपर्क साधा किंवा नवीन ऑर्डर द्या.'
+                    : lang === 'hi'
+                    ? 'समस्या होने पर एडमिन से संपर्क करें या नया ऑर्डर दें।'
+                    : 'Please contact admin or place a new order.'}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 self-start md:self-center flex-wrap pt-1 md:pt-0">
+          {isApproved && onOpenInvoice && (
+            <button
+              type="button"
+              onClick={() => onOpenInvoice(alert.order)}
+              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md shadow-emerald-600/25 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer"
+            >
+              <FileText size={15} />
+              <span>{lang === 'mr' ? 'मराठी बिल पहा' : lang === 'hi' ? 'बिल देखें' : 'View Bill'}</span>
+            </button>
+          )}
+
+          {isApproved && onOpenWhatsApp && (
+            <button
+              type="button"
+              onClick={() => onOpenWhatsApp(alert.order)}
+              className="px-3.5 py-2 rounded-xl bg-green-500 hover:bg-green-600 text-white font-bold text-xs shadow-md shadow-green-500/25 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer"
+            >
+              <Share2 size={15} />
+              <span>WhatsApp</span>
+            </button>
+          )}
+
+          {!isApproved && (
+            <button
+              type="button"
+              onClick={() => navigate('newOrder')}
+              className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-md shadow-rose-600/25 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer"
+            >
+              <ShoppingBag size={15} />
+              <span>{lang === 'mr' ? 'नवीन ऑर्डर द्या' : lang === 'hi' ? 'नया ऑर्डर दें' : 'Place Order'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => onDismiss(alert.orderId)}
+            className="px-3.5 py-2 rounded-xl bg-white/95 border border-slate-300 text-slate-700 hover:bg-slate-100 font-bold text-xs active:scale-95 transition-all flex items-center gap-1.5 shadow-xs cursor-pointer"
+            title={lang === 'mr' ? 'समजले' : 'Dismiss'}
+          >
+            <Check size={15} className="text-slate-500" />
+            <span>{lang === 'mr' ? 'समजले' : lang === 'hi' ? 'ठीक है' : 'Dismiss'}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ================================================================
    USER DASHBOARD
    ================================================================ */
-function UserDash({ orders, currentUser, t, lang, navigate, onOpenInvoice, onOpenWhatsApp }: SharedProps & {
+function UserDash({
+  orders,
+  currentUser,
+  t,
+  lang,
+  navigate,
+  onOpenInvoice,
+  onOpenWhatsApp,
+  statusAlerts = [],
+  onDismissAlert,
+  onClearAllAlerts,
+}: SharedProps & {
   currentUser: User;
   onOpenInvoice?: (order: Order) => void;
   onOpenWhatsApp?: (order: Order) => void;
+  statusAlerts?: OrderStatusAlert[];
+  onDismissAlert?: (orderId: string) => void;
+  onClearAllAlerts?: () => void;
 }) {
   const my = orders.filter(o => o.userId === currentUser.id);
   const totalSpent = my.filter(o => o.status === 'approved').reduce((s, o) => s + o.totalAmount, 0);
@@ -3094,6 +3476,41 @@ function UserDash({ orders, currentUser, t, lang, navigate, onOpenInvoice, onOpe
   return (
     <div className="space-y-6">
       <PageTitle icon={<Sparkles size={20} />} title={t('dashboard')} />
+
+      {/* Prominent Visual Indicators for Recent Status Changes (Approved / Rejected) */}
+      {statusAlerts && statusAlerts.length > 0 && (
+        <div className="space-y-3 anim-fadeUp">
+          <div className="flex items-center justify-between px-1">
+            <h3 className="text-sm font-bold text-slate-700 flex items-center gap-1.5">
+              <Bell size={16} className="text-emerald-600 animate-bounce" />
+              <span>{lang === 'mr' ? 'नवीन ऑर्डर स्थिती सूचना' : lang === 'hi' ? 'नए ऑर्डर स्थिति अपडेट्स' : 'New Order Status Updates'}</span>
+              <span className="bg-emerald-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-xs">
+                {statusAlerts.length}
+              </span>
+            </h3>
+            {statusAlerts.length > 1 && onClearAllAlerts && (
+              <button
+                type="button"
+                onClick={onClearAllAlerts}
+                className="text-xs text-slate-500 hover:text-slate-800 font-semibold underline decoration-dotted cursor-pointer"
+              >
+                {lang === 'mr' ? 'सर्व क्लिअर करा' : lang === 'hi' ? 'सभी हटाएं' : 'Clear All'}
+              </button>
+            )}
+          </div>
+          {statusAlerts.map(alert => (
+            <OrderStatusAlertBanner
+              key={alert.orderId}
+              alert={alert}
+              lang={lang}
+              onOpenInvoice={onOpenInvoice}
+              onOpenWhatsApp={onOpenWhatsApp}
+              onDismiss={onDismissAlert || (() => {})}
+              navigate={navigate}
+            />
+          ))}
+        </div>
+      )}
 
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-emerald-600 via-green-600 to-teal-600 p-6 md:p-8 text-white shadow-xl shadow-emerald-500/15 anim-fadeUp">
         <div className="absolute top-0 right-0 w-64 h-64 bg-white/5 rounded-full -translate-y-1/2 translate-x-1/3" />
@@ -3132,49 +3549,74 @@ function UserDash({ orders, currentUser, t, lang, navigate, onOpenInvoice, onOpe
           <button onClick={() => navigate('myOrders')} className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 flex items-center gap-1">{t('viewAll')} <ArrowRight size={14} /></button>
         </div>
         {my.length === 0 ? <p className="text-center text-slate-400 py-10">{t('noOrders')}</p> :
-          <div className="space-y-2.5">{[...my].sort((a, b) => b.createdAt - a.createdAt).slice(0, 5).map(o => (
-            <div key={o.id} className="p-3 rounded-xl border border-slate-100/60 hover:bg-emerald-50/30 transition-all">
-              <div className="flex justify-between items-center mb-1.5 flex-wrap gap-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-emerald-600">{o.id}</span>
-                  {(o.hotelName || currentUser.hotelName) && (
-                    <span className="text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded flex items-center gap-1 font-semibold">
-                      <Building2 size={10} /> {o.hotelName || currentUser.hotelName}
-                    </span>
-                  )}
+          <div className="space-y-2.5">{[...my].sort((a, b) => b.createdAt - a.createdAt).slice(0, 5).map(o => {
+            const activeAlert = statusAlerts.find(a => a.orderId === o.id);
+            const isApprovedAlert = activeAlert?.newStatus === 'approved';
+            const isRejectedAlert = activeAlert?.newStatus === 'rejected';
+
+            return (
+              <div
+                key={o.id}
+                className={`p-3 rounded-xl border transition-all ${
+                  isApprovedAlert
+                    ? 'border-emerald-400 bg-emerald-50/50 shadow-sm ring-1 ring-emerald-300'
+                    : isRejectedAlert
+                    ? 'border-rose-400 bg-rose-50/50 shadow-sm ring-1 ring-rose-300'
+                    : 'border-slate-100/60 hover:bg-emerald-50/30'
+                }`}
+              >
+                <div className="flex justify-between items-center mb-1.5 flex-wrap gap-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-bold text-emerald-600">{o.id}</span>
+                    {(o.hotelName || currentUser.hotelName) && (
+                      <span className="text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded flex items-center gap-1 font-semibold">
+                        <Building2 size={10} /> {o.hotelName || currentUser.hotelName}
+                      </span>
+                    )}
+                    {isApprovedAlert && (
+                      <span className="text-[10px] font-black bg-emerald-500 text-white px-2 py-0.5 rounded-full flex items-center gap-1 shadow-xs animate-pulse">
+                        <Sparkles size={10} /> {lang === 'mr' ? '✨ नुकतीच मंजूर' : lang === 'hi' ? '✨ अभी स्वीकृत' : '✨ Just Approved'}
+                      </span>
+                    )}
+                    {isRejectedAlert && (
+                      <span className="text-[10px] font-black bg-rose-500 text-white px-2 py-0.5 rounded-full flex items-center gap-1 shadow-xs animate-pulse">
+                        <AlertCircle size={10} /> {lang === 'mr' ? 'नाकारली' : lang === 'hi' ? 'अस्वीकृत' : 'Rejected'}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-slate-400">{formatDate(o.date)}</span>
                 </div>
-                <span className="text-[11px] text-slate-400">{formatDate(o.date)}</span>
-              </div>
-              <p className="text-xs text-slate-500 mb-2">{o.items.map(i => i.name[lang]).join(', ')}</p>
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <span className="font-bold text-slate-800">₹{o.totalAmount}</span>
-                <div className="flex items-center gap-1.5">
-                  <StatusBadge status={o.status} t={t} />
-                  <PayBadge status={o.paymentStatus} t={t} />
-                  {onOpenInvoice && (
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); onOpenInvoice(o); }}
-                      className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[10px] font-bold border border-emerald-200 transition-all flex items-center gap-0.5 active:scale-95"
-                      title="मराठी बिल"
-                    >
-                      <FileText size={11} /> {lang === 'mr' ? 'बिल' : 'Bill'}
-                    </button>
-                  )}
-                  {onOpenWhatsApp && (
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); onOpenWhatsApp(o); }}
-                      className="px-2 py-1 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[10px] font-bold shadow-sm transition-all flex items-center gap-0.5 active:scale-95"
-                      title="व्हॉट्सॲपवर पाठवा"
-                    >
-                      <Share2 size={11} /> WA
-                    </button>
-                  )}
+                <p className="text-xs text-slate-500 mb-2">{o.items.map(i => i.name[lang]).join(', ')}</p>
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <span className="font-bold text-slate-800">₹{o.totalAmount}</span>
+                  <div className="flex items-center gap-1.5">
+                    <StatusBadge status={o.status} t={t} />
+                    <PayBadge status={o.paymentStatus} t={t} />
+                    {onOpenInvoice && (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); onOpenInvoice(o); }}
+                        className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[10px] font-bold border border-emerald-200 transition-all flex items-center gap-0.5 active:scale-95"
+                        title="मराठी बिल"
+                      >
+                        <FileText size={11} /> {lang === 'mr' ? 'बिल' : 'Bill'}
+                      </button>
+                    )}
+                    {onOpenWhatsApp && (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); onOpenWhatsApp(o); }}
+                        className="px-2 py-1 rounded-lg bg-green-500 hover:bg-green-600 text-white text-[10px] font-bold shadow-sm transition-all flex items-center gap-0.5 active:scale-95"
+                        title="व्हॉट्सॲपवर पाठवा"
+                      >
+                        <Share2 size={11} /> WA
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}</div>
+            );
+          })}</div>
         }
       </div>
     </div>
@@ -3427,10 +3869,11 @@ function InlineCart({ cart, lang, t, onUpdateQty, onSetQty, onRemove, onPlaceOrd
 /* ================================================================
    MY ORDERS
    ================================================================ */
-function MyOrders({ orders, currentUser, t, lang, navigate, onOpenInvoice, onOpenWhatsApp }: SharedProps & {
+function MyOrders({ orders, currentUser, t, lang, navigate, onOpenInvoice, onOpenWhatsApp, statusAlerts = [] }: SharedProps & {
   currentUser: User;
   onOpenInvoice?: (order: Order) => void;
   onOpenWhatsApp?: (order: Order) => void;
+  statusAlerts?: OrderStatusAlert[];
 }) {
   const my = [...orders.filter(o => o.userId === currentUser.id)].sort((a, b) => b.createdAt - a.createdAt);
   return (
@@ -3438,58 +3881,83 @@ function MyOrders({ orders, currentUser, t, lang, navigate, onOpenInvoice, onOpe
       <PageTitle icon={<Package size={20} />} title={t('myOrders')} onBack={() => navigate('dashboard')} />
       {my.length === 0 ? <EmptyState icon={<Package size={36} />} message={t('noOrders')} /> : (
         <div className="space-y-3 stagger">
-          {my.map(o => (
-            <div key={o.id} className="glass-card rounded-2xl p-4 md:p-5 anim-fadeUp">
-              <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-mono text-xs font-bold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-lg">{o.id}</span>
-                  {(o.hotelName || currentUser.hotelName) && (
-                    <span className="text-xs font-bold text-emerald-800 bg-emerald-100/70 border border-emerald-300/60 px-2.5 py-1 rounded-lg flex items-center gap-1">
-                      <Building2 size={13} className="text-emerald-600" /> {o.hotelName || currentUser.hotelName}
-                    </span>
-                  )}
-                  <StatusBadge status={o.status} t={t} />
-                  <PayBadge status={o.paymentStatus} t={t} />
-                </div>
-                <span className="text-[11px] text-slate-400 flex items-center gap-1"><Calendar size={11} /> {formatDate(o.date)}</span>
-              </div>
-              <div className="space-y-1.5 mb-3">
-                {o.items.map((item, idx) => (
-                  <div key={idx} className="flex items-center justify-between text-sm py-1.5 border-b border-slate-100/50 last:border-0">
-                    <span className="text-slate-600">{item.name[lang]}</span>
-                    <span className="text-xs text-slate-400">{item.quantity} {t('kg')} × ₹{item.price}</span>
-                    <span className="font-semibold text-slate-700">₹{item.total}</span>
+          {my.map(o => {
+            const activeAlert = statusAlerts.find(a => a.orderId === o.id);
+            const isApprovedAlert = activeAlert?.newStatus === 'approved';
+            const isRejectedAlert = activeAlert?.newStatus === 'rejected';
+
+            return (
+              <div
+                key={o.id}
+                className={`glass-card rounded-2xl p-4 md:p-5 anim-fadeUp transition-all ${
+                  isApprovedAlert
+                    ? 'border-2 border-emerald-400/90 bg-emerald-50/40 shadow-lg shadow-emerald-500/10 ring-2 ring-emerald-300/60'
+                    : isRejectedAlert
+                    ? 'border-2 border-rose-400/90 bg-rose-50/40 shadow-lg shadow-rose-500/10 ring-2 ring-rose-300/60'
+                    : ''
+                }`}
+              >
+                <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono text-xs font-bold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-lg">{o.id}</span>
+                    {(o.hotelName || currentUser.hotelName) && (
+                      <span className="text-xs font-bold text-emerald-800 bg-emerald-100/70 border border-emerald-300/60 px-2.5 py-1 rounded-lg flex items-center gap-1">
+                        <Building2 size={13} className="text-emerald-600" /> {o.hotelName || currentUser.hotelName}
+                      </span>
+                    )}
+                    <StatusBadge status={o.status} t={t} />
+                    <PayBadge status={o.paymentStatus} t={t} />
+                    {isApprovedAlert && (
+                      <span className="text-[11px] font-black bg-gradient-to-r from-emerald-500 to-green-600 text-white px-2.5 py-1 rounded-full flex items-center gap-1 shadow-sm animate-pulse">
+                        <Sparkles size={11} /> {lang === 'mr' ? '✨ नुकतीच मंजूर झाली!' : lang === 'hi' ? '✨ अभी स्वीकृत हुआ!' : '✨ Just Approved!'}
+                      </span>
+                    )}
+                    {isRejectedAlert && (
+                      <span className="text-[11px] font-black bg-gradient-to-r from-rose-500 to-red-600 text-white px-2.5 py-1 rounded-full flex items-center gap-1 shadow-sm animate-pulse">
+                        <AlertCircle size={11} /> {lang === 'mr' ? '⚠️ नाकारली' : lang === 'hi' ? '⚠️ अस्वीकृत' : '⚠️ Rejected'}
+                      </span>
+                    )}
                   </div>
-                ))}
-              </div>
-              <div className="flex justify-between items-center pt-3 border-t border-slate-100/50 flex-wrap gap-2">
-                <div>
-                  <span className="text-xs text-slate-400 font-semibold uppercase mr-2">{t('total')}:</span>
-                  <span className="text-xl font-extrabold text-emerald-600">₹{o.totalAmount}</span>
+                  <span className="text-[11px] text-slate-400 flex items-center gap-1"><Calendar size={11} /> {formatDate(o.date)}</span>
                 </div>
-                <div className="flex items-center gap-2">
-                  {onOpenInvoice && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenInvoice(o)}
-                      className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 text-xs font-bold transition-all flex items-center gap-1.5 active:scale-95"
-                    >
-                      <FileText size={14} /> {lang === 'mr' ? 'मराठी बिल पहा' : 'View Bill'}
-                    </button>
-                  )}
-                  {onOpenWhatsApp && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenWhatsApp(o)}
-                      className="px-3 py-1.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold shadow-sm transition-all flex items-center gap-1.5 active:scale-95"
-                    >
-                      <Share2 size={14} /> {lang === 'mr' ? 'व्हॉट्सॲप' : 'WhatsApp'}
-                    </button>
-                  )}
+                <div className="space-y-1.5 mb-3">
+                  {o.items.map((item, idx) => (
+                    <div key={idx} className="flex items-center justify-between text-sm py-1.5 border-b border-slate-100/50 last:border-0">
+                      <span className="text-slate-600">{item.name[lang]}</span>
+                      <span className="text-xs text-slate-400">{item.quantity} {t('kg')} × ₹{item.price}</span>
+                      <span className="font-semibold text-slate-700">₹{item.total}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex justify-between items-center pt-3 border-t border-slate-100/50 flex-wrap gap-2">
+                  <div>
+                    <span className="text-xs text-slate-400 font-semibold uppercase mr-2">{t('total')}:</span>
+                    <span className="text-xl font-extrabold text-emerald-600">₹{o.totalAmount}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {onOpenInvoice && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenInvoice(o)}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 text-xs font-bold transition-all flex items-center gap-1.5 active:scale-95"
+                      >
+                        <FileText size={14} /> {lang === 'mr' ? 'मराठी बिल पहा' : 'View Bill'}
+                      </button>
+                    )}
+                    {onOpenWhatsApp && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenWhatsApp(o)}
+                        className="px-3 py-1.5 rounded-xl bg-green-500 hover:bg-green-600 text-white text-xs font-bold shadow-sm transition-all flex items-center gap-1.5 active:scale-95"
+                      >
+                        <Share2 size={14} /> {lang === 'mr' ? 'व्हॉट्सॲप' : 'WhatsApp'}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
@@ -3651,18 +4119,6 @@ function UserReports({ orders, currentUser, t, lang, navigate, onOpenInvoice, on
           o.status === 'approved' ? 'मंजूर' : o.status === 'rejected' ? 'नाकारली' : 'पेंडिंग',
         ];
       });
-
-      data.push([
-        '',
-        '',
-        '',
-        'एकूण (GRAND TOTAL):',
-        '',
-        '',
-        total,
-        `जमा: ₹${paidAmt}`,
-        `बाकी: ₹${unpaidAmt}`
-      ]);
 
       await generateExcelReport({
         sheetName: 'खरेदी अहवाल',

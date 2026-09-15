@@ -394,6 +394,12 @@ export async function generateExcelReport(opts: {
   // Convert matrix to sheet
   const ws = XLSX.utils.aoa_to_sheet(allRows);
 
+  // Merge title rows across all columns
+  ws['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: Math.max(0, totalCols - 1) } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: Math.max(0, totalCols - 1) } },
+  ];
+
   // Define styling primitives
   const thinBorder = {
     top: { style: 'thin', color: { rgb: 'CBD5E1' } },
@@ -425,7 +431,7 @@ export async function generateExcelReport(opts: {
       let cell = ws[cellAddress];
       if (!cell) {
         // If cell is undefined but in a styled row, create an empty cell
-        if (R === headerRowIndex || dataRowIndices.includes(R) || footerRowIndices.includes(R)) {
+        if (R === 0 || R === 1 || R === headerRowIndex || dataRowIndices.includes(R) || footerRowIndices.includes(R)) {
           ws[cellAddress] = { t: 's', v: '' };
           cell = ws[cellAddress];
         } else {

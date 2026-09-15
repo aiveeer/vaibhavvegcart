@@ -54,6 +54,16 @@ export interface Order {
   createdAt: number;
 }
 
+export interface OrderStatusAlert {
+  orderId: string;
+  previousStatus: 'pending';
+  newStatus: 'approved' | 'rejected';
+  totalAmount: number;
+  date: string;
+  order: Order;
+  timestamp: number;
+}
+
 export interface User {
   id: string;
   username: string;
