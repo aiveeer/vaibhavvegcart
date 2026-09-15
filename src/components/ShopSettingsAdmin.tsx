@@ -272,7 +272,7 @@ export default function ShopSettingsAdmin({
                     ऑर्डर स्वीकारण्याचा वेळ / टाइम लॉक (Order Time Lock)
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    ग्राहक कोणत्या वेळेत ऑर्डर देऊ शकतात ते नियंत्रित करा (बाय डिफॉल्ट: ०६:०० ते २३:५९)
+                    ग्राहक कोणत्या वेळेत ऑर्डर देऊ शकतात ते नियंत्रित करा (बाय डिफॉल्ट: संध्याकाळी १८:०० ते २३:५९)
                   </p>
                 </div>
               </div>
@@ -322,7 +322,7 @@ export default function ShopSettingsAdmin({
                       ...prev,
                       orderTimeLock: {
                         enabled,
-                        startTime: prev.orderTimeLock?.startTime || '06:00',
+                        startTime: prev.orderTimeLock?.startTime || '18:00',
                         endTime: prev.orderTimeLock?.endTime || '23:59',
                         customMessage: prev.orderTimeLock?.customMessage || '',
                       }
@@ -344,7 +344,7 @@ export default function ShopSettingsAdmin({
                     </label>
                     <input
                       type="time"
-                      value={settings.orderTimeLock?.startTime || '06:00'}
+                      value={settings.orderTimeLock?.startTime || '18:00'}
                       onChange={e => {
                         const val = e.target.value;
                         setSettings(prev => ({
@@ -361,7 +361,7 @@ export default function ShopSettingsAdmin({
                       required
                     />
                     <p className="text-[10px] text-slate-500 mt-1">
-                      सकाळी: {formatTime12h(settings.orderTimeLock?.startTime || '06:00', lang)}
+                      वेळ: {formatTime12h(settings.orderTimeLock?.startTime || '18:00', lang)}
                     </p>
                   </div>
 

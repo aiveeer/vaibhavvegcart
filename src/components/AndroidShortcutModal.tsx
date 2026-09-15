@@ -151,13 +151,14 @@ export const AndroidShortcutModal: React.FC<ModalProps> = ({
             <div className="w-14 h-14 rounded-2xl bg-white p-1.5 shadow-lg shadow-black/20 flex-shrink-0 flex items-center justify-center">
               <img
                 src="/pwa-192x192.png"
-                alt="Freshvegekart"
+                alt="वैभव फ्रुट & व्हेजीटेबल सप्लायर"
                 className="w-full h-full object-contain rounded-xl"
+                referrerPolicy="no-referrer"
                 onError={(e) => {
                   (e.target as HTMLElement).style.display = 'none';
                 }}
               />
-              <span className="text-2xl hidden" id="fallback-icon">🥬</span>
+              <span className="text-2xl hidden" id="fallback-icon">🍎</span>
             </div>
             <div>
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-400/30 text-emerald-100 text-[10px] font-black uppercase tracking-wider mb-1">

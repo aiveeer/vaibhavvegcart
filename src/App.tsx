@@ -32,7 +32,7 @@ import {
   Building2, MessageCircle, Share2, Smartphone,
   Store, PackageCheck, QrCode
 } from 'lucide-react';
-import { generatePdfReport, generateExcelReport, type ExportColumn, type ExportRow } from './export-utils';
+import { generatePdfReport, generateExcelReport, downloadElementAsPdf, type ExportColumn, type ExportRow } from './export-utils';
 import MarathiInvoiceModal, { getWhatsAppBillText } from './components/MarathiInvoiceModal';
 import { useAndroidInstall, AndroidShortcutModal, AndroidShortcutBanner } from './components/AndroidShortcutModal';
 import ShopSettingsAdmin from './components/ShopSettingsAdmin';
@@ -163,7 +163,7 @@ export default function App() {
             phone: fbUser.phoneNumber || '',
             role: isAppAdmin ? 'admin' : 'user',
             status: 'active',
-            hotelName: isAppAdmin ? 'Freshvegekart Central Office' : 'Hotel Customer',
+            hotelName: isAppAdmin ? 'वैभव फ्रुट & व्हेजीटेबल सप्लायर (मुख्य कार्यालय)' : 'Hotel Customer',
             createdAt: Date.now()
           };
           await saveUserDB(newUser);
@@ -588,8 +588,8 @@ export default function App() {
               {sidebarOpen ? <X size={22} /> : <Menu size={22} />}
             </button>
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 to-green-600 flex items-center justify-center shadow-lg shadow-emerald-500/30 anim-float">
-                <span className="text-lg">🥬</span>
+              <div className="w-9 h-9 rounded-xl overflow-hidden shadow-lg shadow-emerald-950/30 anim-float flex items-center justify-center bg-white/15 p-0.5 border border-white/20">
+                <img src="/icon.svg" alt="App Icon" className="w-full h-full object-contain rounded-lg" referrerPolicy="no-referrer" />
               </div>
               <div className="hidden sm:block">
                 <h1 className="text-sm md:text-base font-bold leading-tight tracking-tight">{t('appName')}</h1>
@@ -1042,7 +1042,7 @@ function LoginScreen({
             phone: fbUser.phoneNumber || '',
             role: 'admin',
             status: 'active',
-            hotelName: 'Freshvegekart Central Office',
+            hotelName: 'वैभव फ्रुट & व्हेजीटेबल सप्लायर (मुख्य कार्यालय)',
             createdAt: Date.now(),
           };
           await saveUserDB(adminUser);
@@ -1122,8 +1122,8 @@ function LoginScreen({
   return (
     <div className="w-full max-w-md anim-fadeUp">
       <div className="text-center mb-6">
-        <div className="inline-flex items-center justify-center w-20 h-20 rounded-3xl bg-gradient-to-br from-emerald-400 via-green-500 to-teal-600 shadow-2xl shadow-emerald-500/30 mb-4 anim-float">
-          <span className="text-4xl drop-shadow-lg">🥬</span>
+        <div className="inline-flex items-center justify-center w-20 h-20 rounded-3xl overflow-hidden shadow-2xl shadow-emerald-950/25 mb-4 anim-float bg-white/20 p-1 border border-white/40">
+          <img src="/icon.svg" alt="App Logo" className="w-full h-full object-contain rounded-2xl drop-shadow-md" referrerPolicy="no-referrer" />
         </div>
         <h1 className="text-2xl md:text-3xl font-extrabold text-slate-800 tracking-tight mb-1">{t('loginTitle')}</h1>
         <p className="text-slate-500 text-xs md:text-sm">{t('loginSubtitle')}</p>
@@ -1230,8 +1230,8 @@ function LoginScreen({
             </p>
             <p className="text-[11px] text-emerald-100/90 leading-tight mt-0.5 truncate">
               {lang === 'mr'
-                ? 'स्क्रीनवर Freshvegekart शॉर्टकट जोडा'
-                : 'Add 1-tap Freshvegekart shortcut to home screen'}
+                ? 'स्क्रीनवर वैभव फ्रुट & व्हेजीटेबल शॉर्टकट जोडा'
+                : 'Add 1-tap shortcut to home screen'}
             </p>
           </div>
         </div>
@@ -1639,88 +1639,6 @@ function ApproveOrders({ orders, users, onApprove, onTogglePayment, onUpdatePric
   };
   const [groupRates, setGroupRates] = useState<Record<string, string>>({});
 
-  const downloadPdf = async () => {
-    try {
-      const now = new Date();
-      const day = String(now.getDate()).padStart(2, '0');
-      const month = String(now.getMonth() + 1).padStart(2, '0');
-      const year = now.getFullYear();
-      const downloadDateStr = `${day}-${month}-${year}`;
-      const downloadTimeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
-
-      const totalAmt = sorted.reduce((s, o) => s + o.totalAmount, 0);
-      const paidTotal = sorted.filter(o => o.paymentStatus === 'paid').reduce((s, o) => s + o.totalAmount, 0);
-      const unpaidTotal = totalAmt - paidTotal;
-
-      const columns: ExportColumn[] = [
-        { key: 'sr', label: lang === 'mr' ? 'अ.क्र.' : 'Sr', width: 10, align: 'center' },
-        { key: 'order', label: lang === 'mr' ? 'ऑर्डर क्र.' : 'Order #', width: 18, align: 'center' },
-        { key: 'date', label: lang === 'mr' ? 'तारीख' : 'Date', width: 18, align: 'center' },
-        { key: 'customer', label: lang === 'mr' ? 'ग्राहक / फर्म नाव' : 'Customer Name', width: 34, align: 'left' },
-        { key: 'item', label: lang === 'mr' ? 'भाजीपाला / मालाचा तपशील' : 'Item Details', width: 50, align: 'left' },
-        { key: 'qty', label: lang === 'mr' ? 'प्रमाण' : 'Qty', width: 16, align: 'right' },
-        { key: 'rate', label: lang === 'mr' ? 'दर (₹)' : 'Rate (₹)', width: 16, align: 'right' },
-        { key: 'amount', label: lang === 'mr' ? 'रक्कम (₹)' : 'Amount (₹)', width: 18, align: 'right' },
-        { key: 'total', label: lang === 'mr' ? 'एकूण बिल (₹)' : 'Total (₹)', width: 20, align: 'right' },
-        { key: 'payment', label: lang === 'mr' ? 'पेमेंट' : 'Payment', width: 16, align: 'center' },
-      ];
-
-      const rows: ExportRow[] = [];
-      let globalIdx = 1;
-      sorted.forEach(o => {
-        const u = users?.find(user => user.id === o.userId);
-        const displayName = o.hotelName ? `${o.hotelName} (${o.userName})` : (u?.hotelName ? `${u.hotelName} (${o.userName})` : o.userName);
-
-        o.items.forEach((it, idx) => {
-          const cat = getItemCategory(it.itemId);
-          const catLabel = cat === 'vegetables' ? (lang === 'mr' ? 'भाजी' : 'Veg') : cat === 'englishVegetables' ? (lang === 'mr' ? 'इंग्लिश' : 'Eng') : (lang === 'mr' ? 'फळ' : 'Fruit');
-          const p = allProducts.find(x => x.id === it.itemId);
-          const rawUnit = it.unit || p?.unit || 'kg';
-          const unitStr = lang === 'mr' ? (rawUnit === 'kg' ? 'कि.' : rawUnit === 'bunch' ? 'जुडी' : rawUnit === 'piece' ? 'नग' : rawUnit) : rawUnit;
-          const itemName = lang === 'mr' ? (it.name.mr || it.name.en) : it.name.en;
-
-          rows.push({
-            sr: idx === 0 ? globalIdx : '',
-            order: idx === 0 ? o.id : '',
-            date: idx === 0 ? formatDate(o.date) : '',
-            customer: idx === 0 ? displayName : '',
-            item: `[${catLabel}] ${itemName}`,
-            qty: `${it.quantity} ${unitStr}`,
-            rate: it.price > 0 ? `₹${it.price}` : '—',
-            amount: it.total > 0 ? `₹${it.total.toLocaleString('en-IN')}` : '—',
-            total: idx === 0 ? `₹${o.totalAmount.toLocaleString('en-IN')}` : '',
-            payment: idx === 0 ? (o.paymentStatus === 'paid' ? (lang === 'mr' ? 'जमा' : 'Paid') : (lang === 'mr' ? 'बाकी' : 'Unpaid')) : '',
-          });
-        });
-        globalIdx++;
-      });
-
-      await generatePdfReport({
-        title: lang === 'mr' ? 'ऑर्डर प्रक्रिया व दर मंजुरी अहवाल' : 'Order Processing & Rate Approval Report',
-        subtitle: lang === 'mr' ? `फिल्टर स्थिती: ${t(filter)}` : `Filter: ${t(filter)}`,
-        meta: lang === 'mr'
-          ? `डाऊनलोड दिनांक: ${day}/${month}/${year} (${downloadTimeStr})  |  एकूण ऑर्डर्स: ${sorted.length}  |  एकूण बिल रक्कम: ₹${totalAmt.toLocaleString('en-IN')}  |  जमा: ₹${paidTotal.toLocaleString('en-IN')}  |  बाकी: ₹${unpaidTotal.toLocaleString('en-IN')}`
-          : `Downloaded: ${day}/${month}/${year} (${downloadTimeStr})  |  Orders: ${sorted.length}  |  Total: ₹${totalAmt.toLocaleString('en-IN')}  |  Paid: ₹${paidTotal.toLocaleString('en-IN')}  |  Pending: ₹${unpaidTotal.toLocaleString('en-IN')}`,
-        lang: lang as Language,
-        kpis: [
-          [lang === 'mr' ? 'एकूण ऑर्डर्स' : 'Total Orders', sorted.length],
-          [lang === 'mr' ? 'एकूण बिल रक्कम' : 'Grand Total', totalAmt],
-          [lang === 'mr' ? 'जमा रक्कम' : 'Collected (Paid)', paidTotal],
-          [lang === 'mr' ? 'बाकी रक्कम' : 'Pending', unpaidTotal]
-        ],
-        columns,
-        rows,
-        grandTotal: totalAmt,
-        paidTotal,
-        unpaidTotal,
-        fileName: `vaibhav-order-processing-${downloadDateStr}.pdf`,
-      });
-    } catch (e) {
-      console.error('PDF Error:', e);
-      if (showToast) showToast(`PDF download failed: ${e instanceof Error ? e.message : 'Unknown error'}`, 'error');
-    }
-  };
-
   const downloadExcel = async () => {
     try {
       const now = new Date();
@@ -1840,8 +1758,7 @@ function ApproveOrders({ orders, users, onApprove, onTogglePayment, onUpdatePric
       <div className="flex items-center justify-between flex-wrap gap-3">
         <PageTitle icon={<ClipboardList size={20} />} title={t('approveOrders')} onBack={() => navigate('dashboard')} />
         <div className="flex gap-2">
-          <button onClick={downloadExcel} className="btn-primary text-sm py-2 !bg-gradient-to-r !from-green-600 !to-emerald-700"><FileText size={14} /> Excel</button>
-          <button onClick={downloadPdf} className="btn-primary text-sm py-2"><Download size={14} /> {t('downloadPdf')}</button>
+          <button onClick={downloadExcel} className="btn-primary text-sm py-2 !bg-gradient-to-r !from-green-600 !to-emerald-700 shadow-sm"><FileText size={15} /> {lang === 'mr' ? 'Excel डाऊनलोड' : 'Excel'}</button>
         </div>
       </div>
 
@@ -2451,7 +2368,7 @@ function AdminReports({ orders, users = [], t, lang, onTogglePayment, navigate, 
   const today = getTodayStr();
   const [fromDate, setFromDate] = useState(today);
   const [toDate, setToDate] = useState(today);
-  const [fromTime, setFromTime] = useState('00:00');
+  const [fromTime, setFromTime] = useState('18:00');
   const [toTime, setToTime] = useState('23:59');
   const [reportType, setReportType] = useState<'today' | 'range' | 'all'>('today');
   const [selectedUser, setSelectedUser] = useState<string>('all');
@@ -2513,64 +2430,9 @@ function AdminReports({ orders, users = [], t, lang, onTogglePayment, navigate, 
       const month = String(now.getMonth() + 1).padStart(2, '0');
       const year = now.getFullYear();
       const downloadDateStr = `${day}-${month}-${year}`;
-      const downloadTimeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
 
-      const columns: ExportColumn[] = [
-        { key: 'sr', label: lang === 'mr' ? 'अ.क्र.' : 'Sr No', width: 10, align: 'center' },
-        { key: 'order', label: lang === 'mr' ? 'ऑर्डर क्र.' : 'Order #', width: 18, align: 'center' },
-        { key: 'date', label: lang === 'mr' ? 'तारीख व वेळ' : 'Date & Time', width: 22, align: 'center' },
-        { key: 'customer', label: lang === 'mr' ? 'हॉटेल / ग्राहक नाव' : 'Customer Name', width: 35, align: 'left' },
-        { key: 'items', label: lang === 'mr' ? 'भाज्या व तपशील' : 'Items Details', width: 80, align: 'left' },
-        { key: 'totalQty', label: lang === 'mr' ? 'एकूण नग' : 'Total Qty', width: 16, align: 'center' },
-        { key: 'total', label: lang === 'mr' ? 'रक्कम (₹)' : 'Amount (₹)', width: 20, align: 'right' },
-        { key: 'payment', label: lang === 'mr' ? 'पेमेंट' : 'Payment', width: 18, align: 'center' },
-        { key: 'status', label: lang === 'mr' ? 'स्थिती' : 'Status', width: 18, align: 'center' },
-      ];
-
-      const rows: ExportRow[] = sortedFiltered.map((o, idx) => {
-        const displayName = o.hotelName ? `${o.hotelName} (${o.userName})` : o.userName;
-        const itemsSummary = o.items.map(it => {
-          const name = it.name[lang] || it.name.en;
-          const unit = allProducts.find(p => p.id === it.itemId)?.unit || 'kg';
-          const unitStr = lang === 'mr' ? (unit === 'kg' ? 'कि.' : unit === 'bunch' ? 'जुडी' : unit === 'piece' ? 'नग' : unit) : unit;
-          return `${name}: ${it.quantity} ${unitStr}${it.price > 0 ? ` (@₹${it.price})` : ''}`;
-        }).join(', ');
-        const totalQty = o.items.reduce((s, it) => s + it.quantity, 0);
-
-        return {
-          sr: idx + 1,
-          order: o.id,
-          date: `${formatDate(o.date)}\n${new Date(o.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`,
-          customer: displayName,
-          items: itemsSummary,
-          totalQty,
-          total: o.totalAmount.toLocaleString('en-IN'),
-          payment: o.paymentStatus === 'paid' ? (lang === 'mr' ? 'जमा' : 'Paid') : (lang === 'mr' ? 'बाकी' : 'Unpaid'),
-          status: o.status === 'approved' ? (lang === 'mr' ? 'मंजूर' : 'Approved') : o.status === 'rejected' ? (lang === 'mr' ? 'नाकारली' : 'Rejected') : (lang === 'mr' ? 'पेंडिंग' : 'Pending'),
-        };
-      });
-
-      const lbl = reportType === 'today' ? (lang === 'mr' ? 'आजचा विक्री अहवाल' : 'Today\'s Report') : reportType === 'all' ? (lang === 'mr' ? 'सर्व ऑर्डर्स अहवाल' : 'All Orders Report') : (lang === 'mr' ? `दिनांक: ${formatDate(fromDate)} ते ${formatDate(toDate)}` : `Date Range: ${formatDate(fromDate)} to ${formatDate(toDate)}`);
-      const userLabel = selectedUser !== 'all' ? (lang === 'mr' ? '  |  ग्राहक: ' : '  |  Customer: ') + (uniqueUsers.find(u => u[0] === selectedUser)?.[1] || '') : '';
-
-      await generatePdfReport({
-        title: lbl,
-        subtitle: userLabel.replace(/^\s*\|\s*/, ''),
-        meta: `डाऊनलोड दिनांक: ${day}/${month}/${year} (${downloadTimeStr})  |  वेळ: ${fromTime} - ${toTime}  |  पेमेंट: ${t(payFilter)}  |  एकूण ऑर्डर्स: ${filtered.length}  |  एकूण बिल: ₹${total.toLocaleString('en-IN')}  |  जमा: ₹${paidAmt.toLocaleString('en-IN')}  |  बाकी: ₹${unpaidAmt.toLocaleString('en-IN')}`,
-        lang: lang as Language,
-        kpis: [
-          [lang === 'mr' ? 'एकूण ऑर्डर्स' : 'Total Orders', filtered.length],
-          [lang === 'mr' ? 'एकूण बिल रक्कम' : 'Grand Total', total],
-          [lang === 'mr' ? 'जमा रक्कम' : 'Collected', paidAmt],
-          [lang === 'mr' ? 'बाकी रक्कम' : 'Pending', unpaidAmt]
-        ],
-        columns,
-        rows,
-        grandTotal: total,
-        paidTotal: paidAmt,
-        unpaidTotal: unpaidAmt,
-        fileName: `vaibhav-sales-report-${downloadDateStr}.pdf`,
-      });
+      await downloadElementAsPdf('admin-report-pdf-preview', `vaibhav-sales-report-${downloadDateStr}.pdf`);
+      showToast(lang === 'mr' ? 'पीडीएफ यशस्वीरित्या डाउनलोड झाली!' : 'PDF downloaded successfully!', 'success');
     } catch (e) {
       console.error('PDF error:', e);
       showToast(`PDF download failed: ${e instanceof Error ? e.message : 'Unknown error'}`, 'error');
@@ -2905,6 +2767,119 @@ function AdminReports({ orders, users = [], t, lang, onTogglePayment, navigate, 
           </div>
         )}
       </>}
+
+      {/* Hidden print-ready container for 100% professional PDF export with perfect Marathi support */}
+      <div style={{ position: 'absolute', left: '-9999px', top: 0, width: '900px' }}>
+        <div id="admin-report-pdf-preview" style={{ background: '#ffffff', color: '#0f172a', padding: '32px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
+          {/* Header Banner */}
+          <div style={{ background: '#065f46', color: '#ffffff', padding: '20px 24px', borderRadius: '12px', marginBottom: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div>
+              <h1 style={{ fontSize: '20px', fontWeight: 'bold', margin: '0 0 4px 0' }}>{lang === 'mr' ? 'वैभव फ्रुट & व्हेजीटेबल सप्लायर, मानवत' : 'Vaibhav Fruit & Vegetable Supplier, Manwat'}</h1>
+              <p style={{ fontSize: '12px', color: '#d1fae5', margin: 0 }}>{lang === 'mr' ? 'मोबा. ९८२२८५१४१० / ९४२२८७७५४३  |  हॉटेल, मेस व केटरर्स अधिकृत भाजीपाला पुरवठादार' : 'Mob: 9822851410 / 9422877543  |  Hotel, Mess & Caterers Vegetable Supplies'}</p>
+            </div>
+            <div style={{ textAlign: 'right', fontSize: '11px', color: '#ffffff', opacity: 0.9 }}>
+              <div>{lang === 'mr' ? 'डाऊनलोड दिनांक' : 'Downloaded'}: {new Date().toLocaleDateString('en-IN')}</div>
+              <div>{new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}</div>
+            </div>
+          </div>
+
+          {/* Report Title & Subtitle */}
+          <div style={{ marginBottom: '16px', borderBottom: '2px solid #e2e8f0', paddingBottom: '12px' }}>
+            <h2 style={{ fontSize: '18px', fontWeight: 'bold', color: '#0f172a', margin: '0 0 4px 0' }}>
+              {reportType === 'today' ? (lang === 'mr' ? 'आजचा विक्री अहवाल' : 'Today\'s Sales Report') : reportType === 'all' ? (lang === 'mr' ? 'सर्व ऑर्डर्स अहवाल' : 'All Orders Report') : (lang === 'mr' ? `दिनांक: ${formatDate(fromDate)} ते ${formatDate(toDate)}` : `Date Range: ${formatDate(fromDate)} to ${formatDate(toDate)}`)}
+            </h2>
+            {selectedUser !== 'all' && (
+              <div style={{ fontSize: '13px', color: '#475569', marginTop: '4px' }}>
+                {lang === 'mr' ? 'ग्राहक' : 'Customer'}: {uniqueUsers.find(u => u[0] === selectedUser)?.[1] || ''}
+              </div>
+            )}
+            <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
+              {lang === 'mr' ? 'वेळ' : 'Time'}: {fromTime} - {toTime}  |  {lang === 'mr' ? 'पेमेंट फिल्टर' : 'Payment'}: {t(payFilter)}  |  {lang === 'mr' ? 'एकूण ऑर्डर्स' : 'Total Orders'}: {filtered.length}
+            </div>
+          </div>
+
+          {/* Summary KPI Cards */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px', marginBottom: '20px' }}>
+            <div style={{ background: '#f0fdf4', border: '1px solid #10b981', borderRadius: '8px', padding: '12px' }}>
+              <div style={{ fontSize: '11px', color: '#047857', fontWeight: 'bold' }}>{lang === 'mr' ? 'एकूण ऑर्डर्स' : 'Total Orders'}</div>
+              <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#065f46', marginTop: '4px' }}>{filtered.length}</div>
+            </div>
+            <div style={{ background: '#f0fdf4', border: '1px solid #10b981', borderRadius: '8px', padding: '12px' }}>
+              <div style={{ fontSize: '11px', color: '#047857', fontWeight: 'bold' }}>{lang === 'mr' ? 'एकूण बिल रक्कम' : 'Grand Total'}</div>
+              <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#065f46', marginTop: '4px' }}>₹{total.toLocaleString('en-IN')}</div>
+            </div>
+            <div style={{ background: '#f0fdf4', border: '1px solid #10b981', borderRadius: '8px', padding: '12px' }}>
+              <div style={{ fontSize: '11px', color: '#047857', fontWeight: 'bold' }}>{lang === 'mr' ? 'जमा रक्कम' : 'Collected'}</div>
+              <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#065f46', marginTop: '4px' }}>₹{paidAmt.toLocaleString('en-IN')}</div>
+            </div>
+            <div style={{ background: '#fef2f2', border: '1px solid #ef4444', borderRadius: '8px', padding: '12px' }}>
+              <div style={{ fontSize: '11px', color: '#b91c1c', fontWeight: 'bold' }}>{lang === 'mr' ? 'बाकी रक्कम' : 'Pending'}</div>
+              <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#991b1b', marginTop: '4px' }}>₹{unpaidAmt.toLocaleString('en-IN')}</div>
+            </div>
+          </div>
+
+          {/* Table */}
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', marginBottom: '20px' }}>
+            <thead>
+              <tr style={{ background: '#065f46', color: '#ffffff' }}>
+                <th style={{ padding: '8px', textAlign: 'center', border: '1px solid #047857' }}>{lang === 'mr' ? 'अ.क्र.' : 'Sr'}</th>
+                <th style={{ padding: '8px', textAlign: 'center', border: '1px solid #047857' }}>{lang === 'mr' ? 'ऑर्डर क्र.' : 'Order #'}</th>
+                <th style={{ padding: '8px', textAlign: 'center', border: '1px solid #047857' }}>{lang === 'mr' ? 'तारीख व वेळ' : 'Date & Time'}</th>
+                <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #047857' }}>{lang === 'mr' ? 'ग्राहक नाव' : 'Customer'}</th>
+                <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #047857' }}>{lang === 'mr' ? 'भाज्या व तपशील' : 'Items & Details'}</th>
+                <th style={{ padding: '8px', textAlign: 'center', border: '1px solid #047857' }}>{lang === 'mr' ? 'नग' : 'Qty'}</th>
+                <th style={{ padding: '8px', textAlign: 'right', border: '1px solid #047857' }}>{lang === 'mr' ? 'रक्कम (₹)' : 'Amount'}</th>
+                <th style={{ padding: '8px', textAlign: 'center', border: '1px solid #047857' }}>{lang === 'mr' ? 'पेमेंट' : 'Payment'}</th>
+                <th style={{ padding: '8px', textAlign: 'center', border: '1px solid #047857' }}>{lang === 'mr' ? 'स्थिती' : 'Status'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sortedFiltered.map((o, idx) => {
+                const displayName = o.hotelName ? `${o.hotelName} (${o.userName})` : o.userName;
+                const itemsSummary = o.items.map(it => {
+                  const name = it.name[lang] || it.name.en;
+                  const unit = allProducts.find(p => p.id === it.itemId)?.unit || 'kg';
+                  const unitStr = lang === 'mr' ? (unit === 'kg' ? 'कि.' : unit === 'bunch' ? 'जुडी' : unit === 'piece' ? 'नग' : unit) : unit;
+                  return `${name}: ${it.quantity} ${unitStr}${it.price > 0 ? ` (@₹${it.price})` : ''}`;
+                }).join(', ');
+                const totalQty = o.items.reduce((s, it) => s + it.quantity, 0);
+
+                return (
+                  <tr key={o.id} style={{ background: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                    <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{idx + 1}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1', fontWeight: 'bold' }}>{o.id}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1', whiteSpace: 'nowrap' }}>{formatDate(o.date)}<br/><span style={{ fontSize: '9px', color: '#64748b' }}>{new Date(o.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span></td>
+                    <td style={{ padding: '6px 8px', textAlign: 'left', border: '1px solid #cbd5e1', fontWeight: '500' }}>{displayName}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'left', border: '1px solid #cbd5e1' }}>{itemsSummary}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{totalQty}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right', border: '1px solid #cbd5e1', fontWeight: 'bold' }}>₹{o.totalAmount.toLocaleString('en-IN')}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1', color: o.paymentStatus === 'paid' ? '#047857' : '#b91c1c', fontWeight: 'bold' }}>
+                      {o.paymentStatus === 'paid' ? (lang === 'mr' ? 'जमा' : 'Paid') : (lang === 'mr' ? 'बाकी' : 'Unpaid')}
+                    </td>
+                    <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
+                      {o.status === 'approved' ? (lang === 'mr' ? 'मंजूर' : 'Approved') : o.status === 'rejected' ? (lang === 'mr' ? 'नाकारली' : 'Rejected') : (lang === 'mr' ? 'पेंडिंग' : 'Pending')}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr style={{ background: '#ecfdf5', fontWeight: 'bold', color: '#065f46' }}>
+                <td colSpan={6} style={{ padding: '8px', textAlign: 'right', border: '1px solid #10b981' }}>{lang === 'mr' ? 'एकूण (Grand Total):' : 'GRAND TOTAL:'}</td>
+                <td style={{ padding: '8px', textAlign: 'right', border: '1px solid #10b981', fontSize: '12px' }}>₹{total.toLocaleString('en-IN')}</td>
+                <td colSpan={2} style={{ padding: '8px', textAlign: 'center', border: '1px solid #10b981', fontSize: '10px' }}>
+                  {lang === 'mr' ? `जमा: ₹${paidAmt.toLocaleString('en-IN')} | बाकी: ₹${unpaidAmt.toLocaleString('en-IN')}` : `Paid: ₹${paidAmt.toLocaleString('en-IN')} | Pending: ₹${unpaidAmt.toLocaleString('en-IN')}`}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+
+          {/* Footer Branding */}
+          <div style={{ textAlign: 'center', fontSize: '10px', color: '#94a3b8', borderTop: '1px solid #e2e8f0', paddingTop: '12px', marginTop: '30px' }}>
+            {lang === 'mr' ? 'वैभव फ्रुट & व्हेजीटेबल सप्लायर — मानवत | संगणकीकृत अधिकृत अहवाल' : 'Vaibhav Fruit & Vegetable Supplier — Manwat | Computerized Official Report'}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -3619,59 +3594,8 @@ function UserReports({ orders, currentUser, t, lang, navigate, onOpenInvoice, on
 
   const downloadPdf = async () => {
     try {
-      const columns: ExportColumn[] = [
-        { key: 'sr', label: lang === 'mr' ? 'अ.क्र.' : 'Sr No', width: 10, align: 'center' },
-        { key: 'order', label: lang === 'mr' ? 'ऑर्डर क्र.' : 'Order #', width: 18, align: 'center' },
-        { key: 'date', label: lang === 'mr' ? 'तारीख व वेळ' : 'Date & Time', width: 22, align: 'center' },
-        { key: 'items', label: lang === 'mr' ? 'भाज्या व तपशील' : 'Items Details', width: 85, align: 'left' },
-        { key: 'totalQty', label: lang === 'mr' ? 'एकूण नग' : 'Total Qty', width: 16, align: 'center' },
-        { key: 'total', label: lang === 'mr' ? 'रक्कम (₹)' : 'Amount (₹)', width: 20, align: 'right' },
-        { key: 'payment', label: lang === 'mr' ? 'पेमेंट' : 'Payment', width: 18, align: 'center' },
-        { key: 'status', label: lang === 'mr' ? 'स्थिती' : 'Status', width: 18, align: 'center' },
-      ];
-
-      const rows: ExportRow[] = [...filtered].sort((a, b) => b.createdAt - a.createdAt).map((o, idx) => {
-        const itemsSummary = o.items.map(it => {
-          const name = it.name[lang] || it.name.en;
-          const unit = allProducts.find(p => p.id === it.itemId)?.unit || 'kg';
-          const unitStr = lang === 'mr' ? (unit === 'kg' ? 'कि.' : unit === 'bunch' ? 'जुडी' : unit === 'piece' ? 'नग' : unit) : unit;
-          return `${name}: ${it.quantity} ${unitStr}${it.price > 0 ? ` (@₹${it.price})` : ''}`;
-        }).join(', ');
-        const totalQty = o.items.reduce((s, it) => s + it.quantity, 0);
-
-        return {
-          sr: idx + 1,
-          order: o.id,
-          date: `${formatDate(o.date)}\n${new Date(o.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`,
-          items: itemsSummary,
-          totalQty,
-          total: o.totalAmount.toLocaleString('en-IN'),
-          payment: o.paymentStatus === 'paid' ? (lang === 'mr' ? 'जमा' : 'Paid') : (lang === 'mr' ? 'बाकी' : 'Unpaid'),
-          status: o.status === 'approved' ? (lang === 'mr' ? 'मंजूर' : 'Approved') : o.status === 'rejected' ? (lang === 'mr' ? 'नाकारली' : 'Rejected') : (lang === 'mr' ? 'पेंडिंग' : 'Pending'),
-        };
-      });
-
-      const lbl = reportType === 'today' ? (lang === 'mr' ? 'आजचा खरेदी अहवाल' : 'Today\'s Orders') : reportType === 'all' ? (lang === 'mr' ? 'सर्व खरेदी अहवाल' : 'All Orders') : (lang === 'mr' ? `दिनांक: ${formatDate(fromDate)} ते ${formatDate(toDate)}` : `Date Range: ${formatDate(fromDate)} to ${formatDate(toDate)}`);
-      const userDisplayName = currentUser.hotelName ? `${currentUser.hotelName} (${currentUser.name})` : currentUser.name;
-
-      await generatePdfReport({
-        title: `${userDisplayName} — ग्राहक खाते अहवाल`,
-        subtitle: lbl,
-        meta: `तारीख: ${formatDate(getTodayStr())}  |  वेळ: ${fromTime} - ${toTime}  |  पेमेंट: ${t(payFilter)}  |  एकूण ऑर्डर्स: ${filtered.length}  |  एकूण खरेदी: ₹${total.toLocaleString('en-IN')}  |  जमा: ₹${paidAmt.toLocaleString('en-IN')}  |  बाकी: ₹${unpaidAmt.toLocaleString('en-IN')}`,
-        lang: lang as Language,
-        kpis: [
-          [lang === 'mr' ? 'एकूण ऑर्डर्स' : 'Total Orders', filtered.length],
-          [lang === 'mr' ? 'एकूण बिल रक्कम' : 'Grand Total', total],
-          [lang === 'mr' ? 'जमा रक्कम' : 'Total Paid', paidAmt],
-          [lang === 'mr' ? 'बाकी रक्कम' : 'Pending Due', unpaidAmt]
-        ],
-        columns,
-        rows,
-        grandTotal: total,
-        paidTotal: paidAmt,
-        unpaidTotal: unpaidAmt,
-        fileName: 'my-purchase-report.pdf',
-      });
+      await downloadElementAsPdf('user-report-pdf-preview', 'my-purchase-report.pdf');
+      alert(lang === 'mr' ? 'पीडीएफ यशस्वीरित्या डाउनलोड झाली!' : 'PDF downloaded successfully!');
     } catch (e) {
       console.error('PDF Error:', e);
       alert(`PDF download failed: ${e instanceof Error ? e.message : 'Unknown error'}`);
@@ -3920,6 +3844,111 @@ function UserReports({ orders, currentUser, t, lang, navigate, onOpenInvoice, on
           </div>
         </div>
       </>}
+
+      {/* Hidden print-ready container for 100% professional PDF export with perfect Marathi support */}
+      <div style={{ position: 'absolute', left: '-9999px', top: 0, width: '900px' }}>
+        <div id="user-report-pdf-preview" style={{ background: '#ffffff', color: '#0f172a', padding: '32px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
+          {/* Header Banner */}
+          <div style={{ background: '#065f46', color: '#ffffff', padding: '20px 24px', borderRadius: '12px', marginBottom: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div>
+              <h1 style={{ fontSize: '20px', fontWeight: 'bold', margin: '0 0 4px 0' }}>{currentUser.hotelName ? `${currentUser.hotelName} (${currentUser.name})` : currentUser.name} — {lang === 'mr' ? 'ग्राहक खाते अहवाल' : 'Customer Account Report'}</h1>
+              <p style={{ fontSize: '12px', color: '#d1fae5', margin: 0 }}>{lang === 'mr' ? 'वैभव फ्रुट & व्हेजीटेबल सप्लायर, मानवत | मोबा. ९८२२८५१४१०' : 'Vaibhav Fruit & Vegetable Supplier, Manwat | Mob: 9822851410'}</p>
+            </div>
+            <div style={{ textAlign: 'right', fontSize: '11px', color: '#ffffff', opacity: 0.9 }}>
+              <div>{lang === 'mr' ? 'डाऊनलोड दिनांक' : 'Downloaded'}: {new Date().toLocaleDateString('en-IN')}</div>
+              <div>{new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}</div>
+            </div>
+          </div>
+
+          {/* Report Subtitle */}
+          <div style={{ marginBottom: '16px', borderBottom: '2px solid #e2e8f0', paddingBottom: '12px' }}>
+            <h2 style={{ fontSize: '18px', fontWeight: 'bold', color: '#0f172a', margin: '0 0 4px 0' }}>
+              {reportType === 'today' ? (lang === 'mr' ? 'आजचा खरेदी अहवाल' : 'Today\'s Orders') : reportType === 'all' ? (lang === 'mr' ? 'सर्व खरेदी अहवाल' : 'All Orders') : (lang === 'mr' ? `दिनांक: ${formatDate(fromDate)} ते ${formatDate(toDate)}` : `Date Range: ${formatDate(fromDate)} to ${formatDate(toDate)}`)}
+            </h2>
+            <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
+              {lang === 'mr' ? 'वेळ' : 'Time'}: {fromTime} - {toTime}  |  {lang === 'mr' ? 'पेमेंट' : 'Payment'}: {t(payFilter)}  |  {lang === 'mr' ? 'एकूण ऑर्डर्स' : 'Total Orders'}: {filtered.length}
+            </div>
+          </div>
+
+          {/* Summary KPI Cards */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px', marginBottom: '20px' }}>
+            <div style={{ background: '#f0fdf4', border: '1px solid #10b981', borderRadius: '8px', padding: '12px' }}>
+              <div style={{ fontSize: '11px', color: '#047857', fontWeight: 'bold' }}>{lang === 'mr' ? 'एकूण ऑर्डर्स' : 'Total Orders'}</div>
+              <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#065f46', marginTop: '4px' }}>{filtered.length}</div>
+            </div>
+            <div style={{ background: '#f0fdf4', border: '1px solid #10b981', borderRadius: '8px', padding: '12px' }}>
+              <div style={{ fontSize: '11px', color: '#047857', fontWeight: 'bold' }}>{lang === 'mr' ? 'एकूण बिल रक्कम' : 'Grand Total'}</div>
+              <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#065f46', marginTop: '4px' }}>₹{total.toLocaleString('en-IN')}</div>
+            </div>
+            <div style={{ background: '#f0fdf4', border: '1px solid #10b981', borderRadius: '8px', padding: '12px' }}>
+              <div style={{ fontSize: '11px', color: '#047857', fontWeight: 'bold' }}>{lang === 'mr' ? 'जमा रक्कम' : 'Total Paid'}</div>
+              <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#065f46', marginTop: '4px' }}>₹{paidAmt.toLocaleString('en-IN')}</div>
+            </div>
+            <div style={{ background: '#fef2f2', border: '1px solid #ef4444', borderRadius: '8px', padding: '12px' }}>
+              <div style={{ fontSize: '11px', color: '#b91c1c', fontWeight: 'bold' }}>{lang === 'mr' ? 'बाकी रक्कम' : 'Pending Due'}</div>
+              <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#991b1b', marginTop: '4px' }}>₹{unpaidAmt.toLocaleString('en-IN')}</div>
+            </div>
+          </div>
+
+          {/* Table */}
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', marginBottom: '20px' }}>
+            <thead>
+              <tr style={{ background: '#065f46', color: '#ffffff' }}>
+                <th style={{ padding: '8px', textAlign: 'center', border: '1px solid #047857' }}>{lang === 'mr' ? 'अ.क्र.' : 'Sr'}</th>
+                <th style={{ padding: '8px', textAlign: 'center', border: '1px solid #047857' }}>{lang === 'mr' ? 'ऑर्डर क्र.' : 'Order #'}</th>
+                <th style={{ padding: '8px', textAlign: 'center', border: '1px solid #047857' }}>{lang === 'mr' ? 'तारीख व वेळ' : 'Date & Time'}</th>
+                <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #047857' }}>{lang === 'mr' ? 'भाज्या व तपशील' : 'Items & Details'}</th>
+                <th style={{ padding: '8px', textAlign: 'center', border: '1px solid #047857' }}>{lang === 'mr' ? 'नग' : 'Qty'}</th>
+                <th style={{ padding: '8px', textAlign: 'right', border: '1px solid #047857' }}>{lang === 'mr' ? 'रक्कम (₹)' : 'Amount'}</th>
+                <th style={{ padding: '8px', textAlign: 'center', border: '1px solid #047857' }}>{lang === 'mr' ? 'पेमेंट' : 'Payment'}</th>
+                <th style={{ padding: '8px', textAlign: 'center', border: '1px solid #047857' }}>{lang === 'mr' ? 'स्थिती' : 'Status'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...filtered].sort((a, b) => b.createdAt - a.createdAt).map((o, idx) => {
+                const itemsSummary = o.items.map(it => {
+                  const name = it.name[lang] || it.name.en;
+                  const unit = allProducts.find(p => p.id === it.itemId)?.unit || 'kg';
+                  const unitStr = lang === 'mr' ? (unit === 'kg' ? 'कि.' : unit === 'bunch' ? 'जुडी' : unit === 'piece' ? 'नग' : unit) : unit;
+                  return `${name}: ${it.quantity} ${unitStr}${it.price > 0 ? ` (@₹${it.price})` : ''}`;
+                }).join(', ');
+                const totalQty = o.items.reduce((s, it) => s + it.quantity, 0);
+
+                return (
+                  <tr key={o.id} style={{ background: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                    <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{idx + 1}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1', fontWeight: 'bold' }}>{o.id}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1', whiteSpace: 'nowrap' }}>{formatDate(o.date)}<br/><span style={{ fontSize: '9px', color: '#64748b' }}>{new Date(o.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span></td>
+                    <td style={{ padding: '6px 8px', textAlign: 'left', border: '1px solid #cbd5e1' }}>{itemsSummary}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>{totalQty}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right', border: '1px solid #cbd5e1', fontWeight: 'bold' }}>₹{o.totalAmount.toLocaleString('en-IN')}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1', color: o.paymentStatus === 'paid' ? '#047857' : '#b91c1c', fontWeight: 'bold' }}>
+                      {o.paymentStatus === 'paid' ? (lang === 'mr' ? 'जमा' : 'Paid') : (lang === 'mr' ? 'बाकी' : 'Unpaid')}
+                    </td>
+                    <td style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
+                      {o.status === 'approved' ? (lang === 'mr' ? 'मंजूर' : 'Approved') : o.status === 'rejected' ? (lang === 'mr' ? 'नाकारली' : 'Rejected') : (lang === 'mr' ? 'पेंडिंग' : 'Pending')}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr style={{ background: '#ecfdf5', fontWeight: 'bold', color: '#065f46' }}>
+                <td colSpan={5} style={{ padding: '8px', textAlign: 'right', border: '1px solid #10b981' }}>{lang === 'mr' ? 'एकूण (Grand Total):' : 'GRAND TOTAL:'}</td>
+                <td style={{ padding: '8px', textAlign: 'right', border: '1px solid #10b981', fontSize: '12px' }}>₹{total.toLocaleString('en-IN')}</td>
+                <td colSpan={2} style={{ padding: '8px', textAlign: 'center', border: '1px solid #10b981', fontSize: '10px' }}>
+                  {lang === 'mr' ? `जमा: ₹${paidAmt.toLocaleString('en-IN')} | बाकी: ₹${unpaidAmt.toLocaleString('en-IN')}` : `Paid: ₹${paidAmt.toLocaleString('en-IN')} | Pending: ₹${unpaidAmt.toLocaleString('en-IN')}`}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+
+          {/* Footer Branding */}
+          <div style={{ textAlign: 'center', fontSize: '10px', color: '#94a3b8', borderTop: '1px solid #e2e8f0', paddingTop: '12px', marginTop: '30px' }}>
+            {lang === 'mr' ? 'वैभव फ्रुट & व्हेजीटेबल सप्लायर — मानवत | संगणकीकृत अधिकृत अहवाल' : 'Vaibhav Fruit & Vegetable Supplier — Manwat | Computerized Official Report'}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

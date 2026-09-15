@@ -224,7 +224,7 @@ export const defaultShopSettings: ShopSettings = {
   qrCodeUrl: '',
   orderTimeLock: {
     enabled: true,
-    startTime: '06:00',
+    startTime: '18:00',
     endTime: '23:59',
     customMessage: '',
   },
@@ -741,10 +741,10 @@ export function isOrderWindowOpen(customSettings?: ShopSettings): boolean {
   const now = new Date();
   const currentMinutes = now.getHours() * 60 + now.getMinutes();
 
-  const [startH, startM] = (lock.startTime || '06:00').split(':').map(Number);
+  const [startH, startM] = (lock.startTime || '18:00').split(':').map(Number);
   const [endH, endM] = (lock.endTime || '23:59').split(':').map(Number);
 
-  const startMinutes = (isNaN(startH) ? 6 : startH) * 60 + (isNaN(startM) ? 0 : startM);
+  const startMinutes = (isNaN(startH) ? 18 : startH) * 60 + (isNaN(startM) ? 0 : startM);
   const endMinutes = (isNaN(endH) ? 23 : endH) * 60 + (isNaN(endM) ? 59 : endM);
 
   if (startMinutes <= endMinutes) {
@@ -779,7 +779,7 @@ export function getOrderWindowMessage(lang: Language, customSettings?: ShopSetti
   if (lock?.customMessage && lock.customMessage.trim()) {
     return lock.customMessage.trim();
   }
-  const start = formatTime12h(lock?.startTime || '06:00', lang);
+  const start = formatTime12h(lock?.startTime || '18:00', lang);
   const end = formatTime12h(lock?.endTime || '23:59', lang);
 
   if (lang === 'mr') return `⏰ ऑर्डर स्वीकारण्याची वेळ ${start} ते ${end} पर्यंत आहे.`;
